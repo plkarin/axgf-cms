@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.19.1] — 2026-11-28
 
 A security review of the whole site, on 27 November 2026, after the
 operator found a document's `/read` address open in a browser without a
@@ -5168,7 +5168,8 @@ These are deliberate omissions, not oversights.
   links at 0.4 is not a fact about a family, and reporting it as one would be
   worse than not answering.
 
-[Unreleased]: https://github.com/plkarin/axgf-cms/compare/v1.19.0...HEAD
+[Unreleased]: https://github.com/plkarin/axgf-cms/compare/v1.19.1...HEAD
+[1.19.1]: https://github.com/plkarin/axgf-cms/releases/tag/v1.19.1
 [1.19.0]: https://github.com/plkarin/axgf-cms/releases/tag/v1.19.0
 [1.18.0]: https://github.com/plkarin/axgf-cms/releases/tag/v1.18.0
 [1.17.0]: https://github.com/plkarin/axgf-cms/releases/tag/v1.17.0

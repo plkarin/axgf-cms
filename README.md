@@ -762,7 +762,11 @@ language follow them to every device.
 
 ## What is released
 
-The latest release is **v1.19.1**, a security release: the personal
+The latest release is **v1.19.2**: the AFG answers about a family's
+archive of any size — past what its model reads at once, it is given an
+index of every person and the records that bear on the question.
+
+v1.19.1 was a security release: the personal
 assistant sends the family's archive only for an account that sees all of
 it, a document is no longer kept by the browser past a session, and a
 document no person attaches stays the members'. Upgrade.
@@ -916,7 +920,7 @@ sha256sum -c bootstrap.sh.sha256 && sudo bash bootstrap.sh --with-sample
 ```
 
 The installer is the one the release ships, checked against its checksum. It
-installs exactly that release. Today that is **v1.19.1**, and it reads AXGF 1.0
+installs exactly that release. Today that is **v1.19.2**, and it reads AXGF 1.0
 and 1.1 files.
 
 To install a particular release, fetch the same two files from
@@ -1275,7 +1279,7 @@ today, and it is honest to say so up front:
 
 | Your computer | Can you run it? |
 |---|---|
-| **Linux** | **Yes.** Download the current release, [`v1.19.1`](https://github.com/plkarin/axgf-cms/releases/tag/v1.19.1), for x86-64 or ARM64; it opens AXGF 1.0 and 1.1 files alike. |
+| **Linux** | **Yes.** Download the current release, [`v1.19.2`](https://github.com/plkarin/axgf-cms/releases/tag/v1.19.2), for x86-64 or ARM64; it opens AXGF 1.0 and 1.1 files alike. |
 | **Mac** (Apple Silicon or Intel) | **Not yet, without help.** There is no Mac download. The program *builds* for both kinds of Mac, but nobody has run it on one, so it is untested. Someone with Rust installed can build it with `cargo install --git https://github.com/plkarin/axgf-cms --locked`. |
 | **Windows** | **No.** It does not currently build for Windows: parts of it that check disk space and file permissions use Unix-only calls. Windows Subsystem for Linux (WSL) may run the Linux version, but that has not been tested either. |
 

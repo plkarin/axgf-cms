@@ -1,6 +1,6 @@
 # ADR 0052 — An archive of any size
 
-**Status:** proposed (1.19.2) · **Amends:** docs/adr/0026 (the archive with
+**Status:** accepted, v1.19.2 (2026-12-01) · **Amends:** docs/adr/0026 (the archive with
 a project's messages) · **Builds on:** docs/adr/0050 (the knowledge's
 ranking) · **Applies to:** `src/afg.rs` (`archive_budget`,
 `Archive::within`), `src/knowledge.rs` (`rank_texts`), `src/assistant.rs`

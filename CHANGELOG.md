@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.19.2] — 2026-12-01
 
 ### Fixed
 
@@ -15,6 +15,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   90,000 for the others); past it, the AFG is given an index of every
   person and the records that bear most on the question, with the families,
   events and links of the people they hold (docs/adr/0052).
+
+### Security
+
+- **RUSTSEC-2026-0620** (curve25519-dalek, through rpgp) is recorded as
+  lived with in `.cargo/audit.toml`: its AVX-512 backend is compiled only on
+  a nightly compiler, and this application is built on stable.
 
 ## [1.19.1] — 2026-11-28
 
@@ -5180,7 +5186,8 @@ These are deliberate omissions, not oversights.
   links at 0.4 is not a fact about a family, and reporting it as one would be
   worse than not answering.
 
-[Unreleased]: https://github.com/plkarin/axgf-cms/compare/v1.19.1...HEAD
+[Unreleased]: https://github.com/plkarin/axgf-cms/compare/v1.19.2...HEAD
+[1.19.2]: https://github.com/plkarin/axgf-cms/releases/tag/v1.19.2
 [1.19.1]: https://github.com/plkarin/axgf-cms/releases/tag/v1.19.1
 [1.19.0]: https://github.com/plkarin/axgf-cms/releases/tag/v1.19.0
 [1.18.0]: https://github.com/plkarin/axgf-cms/releases/tag/v1.18.0

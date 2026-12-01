@@ -247,6 +247,16 @@ fn rank(query: &Query, texts: &[Counted]) -> Vec<f64> {
         .collect()
 }
 
+/// How well each of `texts` answers `query`, by the same ranking as the
+/// passages of a project's knowledge: nothing for a text that shares no
+/// word with it. For the family's archive too large to go whole
+/// (`afg::Archive::within`).
+pub fn rank_texts(query: &str, texts: &[&str]) -> Vec<f64> {
+    let query = Query::new(query);
+    let counted: Vec<Counted> = texts.iter().map(|t| query.count(t)).collect();
+    rank(&query, &counted)
+}
+
 /// One passage of a project's texts, as the choice sees it: the text it is
 /// of (its place in the knowledge), its place among that text's passages,
 /// where it lies in the text, and its length in characters.

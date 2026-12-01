@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **The AFG answers about an archive of any size.** A project that gives
+  the AFG the family's archive sent all of it with every message: past a
+  million tokens, Claude Code refused the request ("Prompt is too long").
+  The archive now has a budget (350,000 tokens for Claude and Gemini,
+  90,000 for the others); past it, the AFG is given an index of every
+  person and the records that bear most on the question, with the families,
+  events and links of the people they hold (docs/adr/0052).
+
 ## [1.19.1] — 2026-11-28
 
 A security review of the whole site, on 27 November 2026, after the

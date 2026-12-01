@@ -1524,6 +1524,15 @@ pub fn archive_context(a: &crate::afg::Archive) -> String {
         "The AXGF bundle: {} JSON files, {} persons, {} families.\n",
         a.count, a.persons, a.families
     );
+    if let Some((given, of)) = a.partial {
+        out.push_str(&format!(
+            "It is larger than a message can carry: given here are index.txt, which names every \
+             person of the archive, and {given} of its {of} files, the ones that bear most on the \
+             member's last words. When what is needed is not among them, say so and name the \
+             person, or read it through the family archive's own tools when you have them; \
+             never guess a record you were not given.\n"
+        ));
+    }
     for (name, content) in &a.files {
         out.push_str("\n=== ");
         out.push_str(name);

@@ -1210,8 +1210,19 @@ fn start_answer(state: &Shared, m: &Member, project: &Project, cid: &str) -> boo
     };
     let cfg = state.site().afg;
     let messages = m.space.messages(&project.id, cid);
+    // The member's last words: this message and the one before it, so that
+    // "and her sister?" still finds its records. What the archive too large
+    // to go whole (docs/adr/0052) and the project's knowledge are chosen by.
+    let query = messages
+        .iter()
+        .rev()
+        .filter(|msg| msg.role == Role::User)
+        .take(2)
+        .map(|msg| msg.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
     let archive = if project.archive {
-        archive_for(state, &m.user)
+        archive_for(state, &m.user).map(|a| a.within(crate::afg::archive_budget(cfg.kind), &query))
     } else {
         None
     };
@@ -1261,14 +1272,7 @@ fn start_answer(state: &Shared, m: &Member, project: &Project, cid: &str) -> boo
     let prepare = project.person.is_none().then(|| {
         let space = m.space.clone();
         let pid = project.id.clone();
-        let query = messages
-            .iter()
-            .rev()
-            .filter(|msg| msg.role == Role::User)
-            .take(2)
-            .map(|msg| msg.text.as_str())
-            .collect::<Vec<_>>()
-            .join("\n");
+        let query = query.clone();
         Prepare {
             work: Box::new(move |prompt: &mut crate::afg_chat::ChatPrompt| {
                 crate::knowledge::join(&space, &pid, &query, prompt)

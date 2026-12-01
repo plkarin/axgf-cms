@@ -779,6 +779,27 @@ pub struct Archive {
     pub persons: usize,
     pub families: usize,
     pub sensitive: bool,
+    /// When the archive was too large to go whole with a question: how many
+    /// of its files went, out of how many (`Archive::within`).
+    #[serde(skip)]
+    pub partial: Option<(usize, usize)>,
+}
+
+/// How many tokens of the family's archive a question may carry, by the way
+/// the AFG computes: what its models read at once, less room for the
+/// instructions, the tools Claude Code brings (docs/adr/0050), a project's
+/// knowledge, the conversation and the answer. Past it the archive goes by
+/// its most relevant records (`Archive::within`), so that an archive of any
+/// size can be asked about: a model's window is not unlimited (Claude's is a
+/// million tokens, Ollama's is held to `num_ctx`), and a request past it is
+/// refused whole.
+pub fn archive_budget(kind: Kind) -> usize {
+    match kind {
+        Kind::Anthropic | Kind::ClaudeCode | Kind::Gemini => 350_000,
+        Kind::Ollama => 90_000,
+        Kind::Openai | Kind::Mistral | Kind::Vllm | Kind::Codex | Kind::Opencode => 90_000,
+        Kind::Off => 0,
+    }
 }
 
 impl Archive {
@@ -797,6 +818,111 @@ impl Archive {
             persons: self.persons,
             families: self.families,
             sensitive: self.sensitive,
+            partial: self.partial,
+        }
+    }
+
+    /// The archive as a question about `query` may carry it, `budget` tokens
+    /// at most: whole when it fits. Past it, the manifest; an index of every
+    /// person, one line each (id, name, dates), so that the AFG knows who the
+    /// archive holds; then the records that answer the question best (Okapi
+    /// BM25 over each file, `crate::knowledge::rank_texts`), each followed by
+    /// the records that name the persons it holds, while they fit.
+    pub fn within(self, budget: usize, query: &str) -> Archive {
+        if self.tokens <= budget || self.files.is_empty() {
+            return self;
+        }
+        let cost = |n: &str, c: &str| (n.len() + c.len() + 10) / 3;
+        let total = self.files.len();
+        let mut room = budget;
+        let mut keep = vec![false; total];
+        let mut index =
+            String::from("index.txt: every person of the archive, one a line: id, name, dates.\n");
+        for (name, content) in &self.files {
+            if !name.starts_with("persons/") {
+                continue;
+            }
+            let Ok(p) = serde_json::from_str::<Value>(content) else {
+                continue;
+            };
+            let id = p.get("id").and_then(Value::as_str).unwrap_or_default();
+            let display = crate::view::person_display_name(&p);
+            let year = |k: &str| {
+                p.pointer(&format!("/{k}/date/value"))
+                    .and_then(Value::as_str)
+                    .map(|v| v.chars().take(10).collect::<String>())
+                    .unwrap_or_default()
+            };
+            index.push_str(&format!(
+                "{id} | {display} | {}–{}\n",
+                year("birth"),
+                year("death")
+            ));
+        }
+        room = room.saturating_sub(cost("index.txt", &index));
+        for (i, (name, content)) in self.files.iter().enumerate() {
+            if name == "manifest.json" {
+                keep[i] = true;
+                room = room.saturating_sub(cost(name, content));
+            }
+        }
+        let texts: Vec<&str> = self.files.iter().map(|(_, c)| c.as_str()).collect();
+        let scores = crate::knowledge::rank_texts(query, &texts);
+        let mut order: Vec<usize> = (0..total).filter(|&i| scores[i] > 0.0).collect();
+        order.sort_by(|&a, &b| scores[b].total_cmp(&scores[a]));
+        let id_of = |name: &str| {
+            name.rsplit('/')
+                .next()
+                .and_then(|f| f.strip_suffix(".json"))
+                .map(str::to_string)
+        };
+        for i in order {
+            if keep[i] {
+                continue;
+            }
+            let (name, content) = &self.files[i];
+            let c = cost(name, content);
+            if c > room {
+                continue;
+            }
+            keep[i] = true;
+            room -= c;
+            // A person goes with what names them: their families, events,
+            // links.
+            if name.starts_with("persons/") {
+                if let Some(pid) = id_of(name) {
+                    for (j, (n, body)) in self.files.iter().enumerate() {
+                        if keep[j] || !body.contains(pid.as_str()) {
+                            continue;
+                        }
+                        let c = cost(n, body);
+                        if c <= room {
+                            keep[j] = true;
+                            room -= c;
+                        }
+                    }
+                }
+            }
+        }
+        let mut files: Vec<(String, String)> = Vec::new();
+        files.push(("index.txt".to_string(), index));
+        files.extend(
+            self.files
+                .into_iter()
+                .zip(keep)
+                .filter(|(_, k)| *k)
+                .map(|(f, _)| f),
+        );
+        let bytes: usize = files.iter().map(|(n, c)| n.len() + c.len() + 10).sum();
+        Archive {
+            count: self.count,
+            bytes,
+            tokens: bytes / 3,
+            persons: self.persons,
+            families: self.families,
+            sensitive: self.sensitive,
+            partial: Some((files.len() - 1, total)),
+            files,
         }
     }
 }
@@ -851,6 +977,7 @@ pub fn archive(flat: &Value, sensitive: bool) -> anyhow::Result<Archive> {
         persons: count_of("persons"),
         families: count_of("families"),
         sensitive,
+        partial: None,
         files,
     })
 }
@@ -2554,6 +2681,61 @@ mod tests {
     }
 
     #[test]
+    fn an_archive_too_large_goes_by_its_index_and_the_records_that_answer() {
+        let mut files = vec![("manifest.json".to_string(), r#"{"axgf":"1.1"}"#.to_string())];
+        for i in 0..400 {
+            let id = format!("p{i:04}");
+            let name = if i == 123 {
+                "Hortense Meunier".to_string()
+            } else {
+                format!("Personne {i}")
+            };
+            files.push((
+                format!("persons/{id}.json"),
+                json!({"id": id, "identity": {"name": {"display": name}},
+                       "birth": {"date": {"value": "1850"}}, "bio": "x".repeat(600)})
+                .to_string(),
+            ));
+        }
+        files.push((
+            "families/f1.json".to_string(),
+            json!({"id": "f1", "partners": ["p0123", "p0001"]}).to_string(),
+        ));
+        let bytes: usize = files.iter().map(|(n, c)| n.len() + c.len() + 10).sum();
+        let a = Archive {
+            count: files.len(),
+            bytes,
+            tokens: bytes / 3,
+            persons: 400,
+            families: 1,
+            sensitive: false,
+            partial: None,
+            files,
+        };
+        assert!(a.tokens > 20_000);
+        // Small enough: whole.
+        let whole = a.clone().within(a.tokens, "Hortense");
+        assert!(whole.partial.is_none() && whole.files.len() == a.files.len());
+        // Too large: the index, the manifest, Hortense and her family.
+        let cut = a.within(10_000, "Où est née Hortense Meunier ?");
+        assert!(cut.tokens <= 10_000 + 100, "{}", cut.tokens);
+        let names: Vec<&str> = cut.files.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names[0], "index.txt");
+        assert!(
+            cut.files[0].1.contains("p0399 | Personne 399 | 1850–"),
+            "every person indexed"
+        );
+        assert!(names.contains(&"manifest.json"));
+        assert!(names.contains(&"persons/p0123.json"), "{names:?}");
+        assert!(
+            names.contains(&"families/f1.json"),
+            "what names her goes with her"
+        );
+        let (given, of) = cut.partial.unwrap();
+        assert!(given < of && of == 402);
+    }
+
+    #[test]
     fn one_test_at_a_time_and_the_last_few_kept() {
         let runs = Runs::default();
         let a = Archive {
@@ -2564,6 +2746,7 @@ mod tests {
             persons: 0,
             families: 0,
             sensitive: false,
+            partial: None,
         };
         let first = Run::new(&cfg(Kind::Openai), &a, "Q", Some("marie"));
         let id = first.id.clone();

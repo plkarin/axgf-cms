@@ -93,6 +93,18 @@ const HISTORY_MESSAGES: usize = 40;
 const HISTORY_CHARS: usize = 80_000;
 /// The messages whose files go back whole; older ones are named only.
 const FILES_RECENT: usize = 3;
+/// The most pages of PDF documents a message carries to the AFG, and the
+/// most of their bytes, the newest first (docs/adr/0053). A model reads a
+/// page as a picture and as its text, some two thousand tokens each
+/// (docs/adr/0040): a PDF document of a few hundred pages is past a million
+/// tokens on its own, and the whole request is refused ("Prompt is too
+/// long", 2 December 2026). A hundred pages is also what Claude reads of
+/// one request at most on a model with a smaller window.
+pub const PDF_PAGES: usize = 100;
+pub const PDF_BYTES: usize = 20 * 1024 * 1024;
+/// A PDF document whose pages cannot be counted goes only when it is this
+/// small: nothing says what a model would make of it.
+const PDF_UNCOUNTED_BYTES: usize = 4 * 1024 * 1024;
 /// A text file's content, at most, as the AFG reads it.
 const TEXT_FILE_CHARS: usize = 100_000;
 /// The longest edge of a picture as a model is given it.
@@ -1402,7 +1414,13 @@ pub fn system_prompt(
 
 /// What the AFG is given of a file: the file itself when it can read it,
 /// a note naming it otherwise, or when it was sent long ago.
-fn file_part(space: &Space, pid: &str, f: &FileRef, whole: bool) -> Part {
+/// What is left of the PDF documents a message may carry: pages and bytes.
+struct PdfRoom {
+    pages: usize,
+    bytes: usize,
+}
+
+fn file_part(space: &Space, pid: &str, f: &FileRef, whole: bool, room: &mut PdfRoom) -> Part {
     let note = |why: &str| {
         Part::Text(format!(
             "[A file was sent: \"{}\", {}, {} bytes. {why}]",
@@ -1424,10 +1442,32 @@ fn file_part(space: &Space, pid: &str, f: &FileRef, whole: bool) -> Part {
                 data,
             }
         }
-        FileKind::Pdf => Part::Pdf {
-            name: f.name.clone(),
-            data: bytes,
-        },
+        FileKind::Pdf => {
+            let pages = crate::pdf::pages(&bytes);
+            let fits = match pages {
+                Some(n) => n <= room.pages && bytes.len() <= room.bytes,
+                None => bytes.len() <= PDF_UNCOUNTED_BYTES.min(room.bytes),
+            };
+            if !fits {
+                let length = match pages {
+                    Some(n) => format!("{n} pages"),
+                    None => "pages that could not be counted".to_string(),
+                };
+                return note(&format!(
+                    "This PDF document ({length}) is longer than one message can carry to you \
+                     ({PDF_PAGES} pages and {} MB of PDF documents at most), so it was not given. \
+                     Say so plainly, and ask for the pages that matter, sent as a smaller PDF \
+                     document or as pictures.",
+                    PDF_BYTES / (1024 * 1024)
+                ));
+            }
+            room.pages = room.pages.saturating_sub(pages.unwrap_or(1));
+            room.bytes = room.bytes.saturating_sub(bytes.len());
+            Part::Pdf {
+                name: f.name.clone(),
+                data: bytes,
+            }
+        }
         FileKind::Audio | FileKind::Video => Part::Media {
             mime: f.mime.clone(),
             name: f.name.clone(),
@@ -1475,6 +1515,22 @@ pub fn turns(space: &Space, pid: &str, messages: &[Message]) -> Vec<Turn> {
         .checked_sub(FILES_RECENT)
         .map(|k| users_after[k])
         .unwrap_or(0);
+    // The files of each message, the newest first, so that the latest are
+    // the ones given when the PDF documents are more than a message carries.
+    let mut room = PdfRoom {
+        pages: PDF_PAGES,
+        bytes: PDF_BYTES,
+    };
+    let mut files: Vec<Vec<Part>> = vec![Vec::new(); said.len()];
+    for (i, m) in said.iter().enumerate().skip(start).rev() {
+        if m.role == Role::User {
+            files[i] = m
+                .files
+                .iter()
+                .map(|f| file_part(space, pid, f, i >= recent_from, &mut room))
+                .collect();
+        }
+    }
     let mut out: Vec<Turn> = Vec::new();
     if start > 0 && start < said.len() {
         out.push(Turn {
@@ -1490,12 +1546,7 @@ pub fn turns(space: &Space, pid: &str, messages: &[Message]) -> Vec<Turn> {
             Role::User | Role::Done => Speaker::User,
             _ => Speaker::Assistant,
         };
-        let mut parts = Vec::new();
-        if m.role == Role::User {
-            for f in &m.files {
-                parts.push(file_part(space, pid, f, i >= recent_from));
-            }
-        }
+        let mut parts = std::mem::take(&mut files[i]);
         if m.role == Role::Done {
             let mut said = m.text.trim().to_string();
             if let Some(refs) = m.ops.as_ref().map(|o| &o.refs).filter(|r| !r.is_empty()) {
@@ -2134,6 +2185,41 @@ mod tests {
         assert!(!reader.contains("<operations>"));
         let without = chat_prompt(&space, &asker, &p, &ms, None, Commands::Write, false).system;
         assert!(!without.contains("own tools") && !without.contains("<operations>"));
+    }
+
+    #[test]
+    fn a_pdf_document_longer_than_a_message_carries_is_named_not_given() {
+        // The operator's 16 MB PDF document, 2 December 2026: given whole,
+        // it was past a million tokens and every answer was refused.
+        let dir = crate::scratch::Dir::new("assistant-pdf-budget");
+        let spaces = Spaces::beside(&dir.join("family.axgf"));
+        let space = spaces.of(&owner("acc-1", "marie")).unwrap();
+        let p = space.create_project("Archives", "").unwrap().unwrap();
+        let big = space
+            .save_file(&p.id, "registre.pdf", &pdf(PDF_PAGES + 50))
+            .unwrap();
+        let small = space.save_file(&p.id, "acte.pdf", &pdf(3)).unwrap();
+        let ms = vec![
+            Message::new(Role::User, "Lis le registre.".into(), vec![big]),
+            Message::new(Role::Assistant, "Je ne peux pas.".into(), vec![]),
+            Message::new(Role::User, "Et l'acte ?".into(), vec![small]),
+        ];
+        let t = turns(&space, &p.id, &ms);
+        let parts: Vec<&Part> = t.iter().flat_map(|t| &t.parts).collect();
+        assert!(
+            parts.iter().any(|p| matches!(p, Part::Text(s)
+                if s.contains("registre.pdf") && s.contains("150 pages") && s.contains("was not given"))),
+            "{parts:?}"
+        );
+        assert!(
+            parts
+                .iter()
+                .any(|p| matches!(p, Part::Pdf { name, .. } if name == "acte.pdf")),
+            "a short one still goes"
+        );
+        assert!(!parts
+            .iter()
+            .any(|p| matches!(p, Part::Pdf { name, .. } if name == "registre.pdf")));
     }
 
     #[test]

@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.19.3] — 2026-12-02
+
+### Fixed
+
+- **A long PDF document no longer makes the AFG's answers fail.** A PDF
+  document sent in a conversation went whole to the model, again with each
+  of the next three messages: a 16 MB one was past a million tokens on its
+  own, and Claude Code refused every answer ("Prompt is too long"). A
+  message now carries 100 pages and 20 MB of PDF documents at most, the
+  newest first; one past it is named, and the AFG says so and asks for the
+  pages that matter (docs/adr/0053).
+
 ## [1.19.2] — 2026-12-01
 
 ### Fixed
@@ -5186,7 +5198,8 @@ These are deliberate omissions, not oversights.
   links at 0.4 is not a fact about a family, and reporting it as one would be
   worse than not answering.
 
-[Unreleased]: https://github.com/plkarin/axgf-cms/compare/v1.19.2...HEAD
+[Unreleased]: https://github.com/plkarin/axgf-cms/compare/v1.19.3...HEAD
+[1.19.3]: https://github.com/plkarin/axgf-cms/releases/tag/v1.19.3
 [1.19.2]: https://github.com/plkarin/axgf-cms/releases/tag/v1.19.2
 [1.19.1]: https://github.com/plkarin/axgf-cms/releases/tag/v1.19.1
 [1.19.0]: https://github.com/plkarin/axgf-cms/releases/tag/v1.19.0

@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.19.4] — 2026-12-07
 
 ### Fixed
 
@@ -16,6 +16,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `read-design` and `edit-design`, or with the old tools on a server that
   still has them. A tool gone no longer forgets the base design either,
   which made each failed retouch spend a credit on a new one.
+
+### Security
+
+- serde_json 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650).
 
 ## [1.19.3] — 2026-12-02
 
@@ -5211,7 +5215,8 @@ These are deliberate omissions, not oversights.
   links at 0.4 is not a fact about a family, and reporting it as one would be
   worse than not answering.
 
-[Unreleased]: https://github.com/plkarin/axgf-cms/compare/v1.19.3...HEAD
+[Unreleased]: https://github.com/plkarin/axgf-cms/compare/v1.19.4...HEAD
+[1.19.4]: https://github.com/plkarin/axgf-cms/releases/tag/v1.19.4
 [1.19.3]: https://github.com/plkarin/axgf-cms/releases/tag/v1.19.3
 [1.19.2]: https://github.com/plkarin/axgf-cms/releases/tag/v1.19.2
 [1.19.1]: https://github.com/plkarin/axgf-cms/releases/tag/v1.19.1

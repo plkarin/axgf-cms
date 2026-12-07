@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **Canva restores photographs again.** Canva's MCP server retired its
+  editing tools (`start-editing-transaction`, `perform-editing-operations`,
+  `commit-editing-transaction`): every retouch failed with "Tool
+  start-editing-transaction not found". The site now asks the server which
+  tools it offers (`tools/list`) and edits the base design with
+  `read-design` and `edit-design`, or with the old tools on a server that
+  still has them. A tool gone no longer forgets the base design either,
+  which made each failed retouch spend a credit on a new one.
+
 ## [1.19.3] — 2026-12-02
 
 ### Fixed

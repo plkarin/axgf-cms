@@ -157,6 +157,9 @@ struct CanvaState {
     folders: usize,
     /// Canva holding the account's AI credits back: `create-design` refused.
     cool: bool,
+    /// Canva as it was in November 2026: the `*-editing-transaction` tools
+    /// rather than `read-design` and `edit-design`.
+    legacy: bool,
 }
 
 /// A tool's answer: structured, or as JSON text only (Canva does both).
@@ -237,8 +240,65 @@ fn canva_fake_with(state: Arc<Mutex<CanvaState>>) -> (String, Log) {
                             "serverInfo": {"name": "Fake Canva", "version": "0"}}}),
                     ),
                     "notifications/initialized" => (202, "application/json", Vec::new()),
+                    // In two pages, as a server may give them.
+                    "tools/list" => {
+                        let legacy = state.lock().unwrap().legacy;
+                        let editing: &[&str] = if legacy {
+                            &[
+                                "start-editing-transaction",
+                                "perform-editing-operations",
+                                "commit-editing-transaction",
+                            ]
+                        } else {
+                            &["read-design", "edit-design"]
+                        };
+                        let (names, next): (Vec<&str>, Value) = if msg["params"]["cursor"] == "p2" {
+                            (editing.to_vec(), Value::Null)
+                        } else {
+                            (
+                                vec![
+                                    "create-upload-url",
+                                    "generate-image",
+                                    "get-generate-image-job",
+                                    "get-assets",
+                                    "create-design",
+                                    "get-create-design-async-job",
+                                    "export-design",
+                                    "create-folder",
+                                    "search-folders",
+                                    "move-item-to-folder",
+                                ],
+                                json!("p2"),
+                            )
+                        };
+                        let tools: Vec<Value> = names.iter().map(|n| json!({"name": n})).collect();
+                        let mut result = json!({"tools": tools});
+                        if !next.is_null() {
+                            result["nextCursor"] = next;
+                        }
+                        reply_json(200, json!({"jsonrpc": "2.0", "id": id, "result": result}))
+                    }
                     "tools/call" => {
                         let name = msg["params"]["name"].as_str().unwrap_or("");
+                        let legacy = state.lock().unwrap().legacy;
+                        let gone = |n: &str| {
+                            matches!(
+                                (legacy, n),
+                                (
+                                    false,
+                                    "start-editing-transaction"
+                                        | "perform-editing-operations"
+                                        | "commit-editing-transaction"
+                                ) | (true, "read-design" | "edit-design")
+                            )
+                        };
+                        if gone(name) {
+                            return reply_json(
+                                200,
+                                json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32602,
+                                       "message": format!("MCP error -32602: Tool {name} not found")}}),
+                            );
+                        }
                         match name {
                             "get-logged-in-account-details" => tool(
                                 &id,
@@ -300,6 +360,45 @@ fn canva_fake_with(state: Arc<Mutex<CanvaState>>) -> (String, Log) {
                                 }),
                                 true,
                             ),
+                            "read-design" => tool(
+                                &id,
+                                json!({
+                                    "page_metadata": [{"id": "PG", "index": 1,
+                                                       "dimensions": {"width": 90, "height": 120}}],
+                                    "transaction": {"transaction_id": "tx2"},
+                                    "design_content": {"pages": [{
+                                        "type": "fixed", "id": "PG", "locator_id": "PG",
+                                        "dimensions": {"width": 90, "height": 120},
+                                        "background": {"media": {"type": "image", "mediaId": "M-bg"}},
+                                        "elements": [
+                                            {"id": "T1", "type": "text", "locator_id": "PG-T1"},
+                                            {"id": "OLD", "type": "rect", "locator_id": "PG-OLD"},
+                                        ],
+                                    }]},
+                                }),
+                                true,
+                            ),
+                            "edit-design" => {
+                                let a = &msg["params"]["arguments"];
+                                match a["finalize"].as_str() {
+                                    Some("commit") | Some("cancel")
+                                        if a.get("operations").is_some() =>
+                                    {
+                                        tool(&id, json!({"error": "operations with commit"}), true)
+                                    }
+                                    Some("commit") => tool(
+                                        &id,
+                                        json!({"status": "committed", "transaction_id": "tx2"}),
+                                        true,
+                                    ),
+                                    Some("cancel") => tool(
+                                        &id,
+                                        json!({"status": "cancelled", "transaction_id": "tx2"}),
+                                        true,
+                                    ),
+                                    _ => tool(&id, json!({"status": "edits_unverified"}), true),
+                                }
+                            }
                             "perform-editing-operations" => {
                                 tool(&id, json!({"richtexts": [], "fills": []}), true)
                             }
@@ -665,14 +764,27 @@ async fn canva_is_connected_once_and_restores_through_one_page_reused() {
         .unwrap()
         .contains("Restore this old photograph"));
     assert_eq!(prompt["imageReferences"][0]["id"], "M-up");
-    let ops = called[at("perform-editing-operations")].1["operations"]
-        .as_array()
-        .unwrap()
-        .clone();
+    assert!(
+        !names.contains(&"start-editing-transaction"),
+        "only the tools the server offers: {names:?}"
+    );
+    let edits: Vec<&Value> = called
+        .iter()
+        .filter(|(n, _)| n == "edit-design")
+        .map(|(_, a)| a)
+        .collect();
+    assert_eq!(edits.len(), 2, "applied, then committed");
+    assert_eq!(edits[0]["finalize"], "keep_open");
+    assert_eq!(edits[0]["transaction_id"], "tx2");
+    assert_eq!(
+        (edits[1]["finalize"].as_str(), edits[1].get("operations")),
+        (Some("commit"), None)
+    );
+    let ops = edits[0]["operations"].as_array().unwrap().clone();
     let deleted: Vec<&str> = ops
         .iter()
         .filter(|o| o["type"] == "delete_element")
-        .map(|o| o["element_id"].as_str().unwrap())
+        .map(|o| o["locator_id"].as_str().unwrap())
         .collect();
     assert_eq!(
         deleted,
@@ -801,6 +913,87 @@ async fn canva_holding_its_credits_back_is_said_in_the_readers_language() {
         ["create-design"],
         "refused at the page: no picture asked for"
     );
+}
+
+/// 1.19.4: the editing tools follow what the server offers. Canva as it
+/// was in November 2026, with its `*-editing-transaction` tools, still
+/// restores the picture; and a tool gone (7 December 2026:
+/// `start-editing-transaction`) no longer stops it.
+#[tokio::test]
+async fn canva_edits_with_the_tools_it_offers_old_or_new() {
+    let (app, dir, cookies) = family("afg-images-canva-legacy").await;
+    let ana = &cookies[0];
+    let state = Arc::new(Mutex::new(CanvaState {
+        legacy: true,
+        ..CanvaState::default()
+    }));
+    let (canva, log) = canva_fake_with(state);
+    post(
+        &app,
+        ana,
+        "/admin/afg/images",
+        &[("kind", "canva"), ("url", &canva)],
+    )
+    .await;
+    // Connected by hand, as a finished connection leaves it.
+    {
+        let path = axgf_cms::acl::Acl::path_for(&dir);
+        let mut acl = axgf_cms::acl::Acl::load(&path).unwrap();
+        acl.site.afg.images.canva.client_id = "fake-client".into();
+        acl.site.afg.images.canva.access_token = "at-2".into();
+        acl.site.afg.images.canva.refresh_token = "rt-1".into();
+        acl.site.afg.images.canva.expires_at = u64::MAX / 2;
+        acl.save(&path).unwrap();
+    }
+    drop(app);
+    let app = build_app(&dir).unwrap();
+    let did = attach(&app, ana, png(50, 50)).await;
+    let resp = post_form_as(
+        &app,
+        ana,
+        &format!("/admin/person/{LUC}/document/{did}/ai-retouch"),
+        "",
+    )
+    .await;
+    assert_eq!(
+        resp.status(),
+        StatusCode::SEE_OTHER,
+        "{}",
+        body_string(resp).await
+    );
+    assert_eq!(
+        size_of(&app, ana, &copies(&app, ana).await[0].0).await,
+        (60, 60)
+    );
+    let called = tools_called(&log);
+    let names: Vec<&str> = called.iter().map(|(n, _)| n.as_str()).collect();
+    assert!(
+        names.contains(&"start-editing-transaction")
+            && names.contains(&"commit-editing-transaction")
+            && !names.contains(&"read-design")
+            && !names.contains(&"edit-design"),
+        "{names:?}"
+    );
+    let ops = &called
+        .iter()
+        .find(|(n, _)| n == "perform-editing-operations")
+        .unwrap()
+        .1["operations"];
+    let deleted: Vec<&str> = ops
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|o| o["type"] == "delete_element")
+        .map(|o| o["element_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(deleted, ["PG-T1", "PG-OLD"]);
+    let listed = log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| r.path == "/mcp" && r.json()["method"] == "tools/list")
+        .count();
+    assert_eq!(listed, 2, "both pages of the list, asked once");
 }
 
 /// Connect Canva as an administrator does: the way to it, then its return

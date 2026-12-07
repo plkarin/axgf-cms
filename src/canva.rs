@@ -21,7 +21,10 @@
 //! 3. Canva gives back a thumbnail of what it made, not the picture: the
 //!    picture at its full size comes out of a design. `get-assets` says its
 //!    size; one editing transaction empties the page of the base design (one
-//!    design, made once) and lays the picture on it; `export-design` gives
+//!    design, made once) and lays the picture on it (`read-design` opens it
+//!    and `edit-design` applies and commits it, or, on a server that still
+//!    has them, the `*-editing-transaction` tools of November 2026: the
+//!    server's `tools/list` decides, 1.19.4); `export-design` gives
 //!    the page back at the scale that gives the picture its own size, and
 //!    the picture is cut out of it here.
 //! 4. The picture and the base design are filed in the account's folder
@@ -424,6 +427,9 @@ struct Mcp {
     next: u64,
     protocol: Option<String>,
     session: Option<String>,
+    /// The tools the server offers, asked once (`tools/list`): `None` when
+    /// it could not say.
+    tools: Option<Option<Vec<String>>>,
 }
 
 enum Answer {
@@ -442,7 +448,45 @@ impl Mcp {
             next: 0,
             protocol: None,
             session: None,
+            tools: None,
         }
+    }
+
+    /// The names of the tools the server offers now, every page of them;
+    /// `None` when it cannot say. Asked once a conversation: Canva renames
+    /// and retires its tools (7 December 2026: `start-editing-transaction`
+    /// gone), and the work follows what it offers rather than a list
+    /// written here.
+    fn tools(&mut self) -> Option<&[String]> {
+        if self.tools.is_none() {
+            let mut names = Vec::new();
+            let mut cursor: Option<String> = None;
+            let listed = loop {
+                let params = match &cursor {
+                    Some(c) => json!({"cursor": c}),
+                    None => json!({}),
+                };
+                let Ok(page) = self.request("tools/list", params, true) else {
+                    break false;
+                };
+                names.extend(
+                    page.get("tools")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|t| t.get("name").and_then(Value::as_str))
+                        .map(str::to_string),
+                );
+                match page.get("nextCursor").and_then(Value::as_str) {
+                    Some(c) if !c.is_empty() && names.len() < 10_000 => {
+                        cursor = Some(c.to_string())
+                    }
+                    _ => break true,
+                }
+            };
+            self.tools = Some((listed && !names.is_empty()).then_some(names));
+        }
+        self.tools.as_ref().and_then(|t| t.as_deref())
     }
 
     /// Begin it: the token renewed when it is about to expire, and the
@@ -747,41 +791,22 @@ fn restore_with(
         _ => return Err(fail("get-assets gave no size for the picture")),
     };
     let design = mcp.link.base_design_id.clone();
-    let tx = match mcp.call("start-editing-transaction", json!({"design_id": design})) {
-        Ok(tx) => tx,
+    let laid = match editing_tools(mcp)? {
+        Editing::Design => lay_with_edit_design(mcp, &design, &restored, (w, h)),
+        Editing::Transactions => lay_with_transactions(mcp, &design, &restored, (w, h)),
+    };
+    let Laid { pw, ph, placed } = match laid {
+        Ok(laid) => laid,
         Err(f) => {
-            // The base design gone from the account: made again next time.
-            mcp.link.base_design_id.clear();
+            // The base design gone from the account: made again next time;
+            // but not for a tool the server no longer offers, which a new
+            // design would not bring back and would cost a credit.
+            if !tool_missing(&f) {
+                mcp.link.base_design_id.clear();
+            }
             return Err(f);
         }
     };
-    let tid = tx
-        .pointer("/transaction/transaction_id")
-        .or_else(|| tx.pointer("/transaction/id"))
-        .and_then(Value::as_str)
-        .ok_or_else(|| fail("start-editing-transaction gave no transaction"))?
-        .to_string();
-    let pages = tx.get("pages").cloned().unwrap_or_else(|| json!([]));
-    let page_id = pages
-        .pointer("/0/page_id")
-        .and_then(Value::as_str)
-        .ok_or_else(|| fail("the base design has no page"))?
-        .to_string();
-    let pw = pages
-        .pointer("/0/dimension/width")
-        .and_then(Value::as_f64)
-        .unwrap_or(1080.0);
-    let ph = pages
-        .pointer("/0/dimension/height")
-        .and_then(Value::as_f64)
-        .unwrap_or(1440.0);
-    let placed = placement(pw, ph, w, h);
-    let ops = place_operations(&tx, &page_id, &restored, placed);
-    mcp.call(
-        "perform-editing-operations",
-        json!({"transaction_id": tid, "operations": ops, "page_index": 1, "pages": pages}),
-    )?;
-    mcp.call("commit-editing-transaction", json!({"transaction_id": tid}))?;
 
     // 4. The page, exported at the scale that gives the picture its own
     //    size, then cut down to the picture.
@@ -823,6 +848,211 @@ fn restore_with(
     // 5. Filed, for the family to clear when it likes.
     file_away(mcp, &[restored.as_str()]);
     Ok(picture)
+}
+
+/// How the server lets a design be edited.
+#[derive(Debug, PartialEq)]
+enum Editing {
+    /// `read-design` opens the transaction, `edit-design` applies the
+    /// operations and commits them (Canva since late 2026).
+    Design,
+    /// `start-editing-transaction`, `perform-editing-operations`,
+    /// `commit-editing-transaction` (Canva in November 2026).
+    Transactions,
+}
+
+/// The way of editing the server offers now, chosen from its tools; the
+/// current one when it cannot say. A failure that names what is missing
+/// when it offers neither.
+fn editing_tools(mcp: &mut Mcp) -> Result<Editing, Failure> {
+    let Some(tools) = mcp.tools().map(<[String]>::to_vec) else {
+        return Ok(Editing::Design);
+    };
+    choose_editing(&tools)
+}
+
+fn choose_editing(tools: &[String]) -> Result<Editing, Failure> {
+    let has = |n: &str| tools.iter().any(|t| t == n);
+    if has("read-design") && has("edit-design") {
+        Ok(Editing::Design)
+    } else if has("start-editing-transaction")
+        && has("perform-editing-operations")
+        && has("commit-editing-transaction")
+    {
+        Ok(Editing::Transactions)
+    } else {
+        Err(fail(
+            "the server offers no way to edit a design (neither read-design and \
+             edit-design, nor start-editing-transaction): Tool not found",
+        ))
+    }
+}
+
+/// Whether a failure is the server not knowing a tool (renamed or retired),
+/// rather than something about the account's designs.
+fn tool_missing(f: &Failure) -> bool {
+    let m = f.message.to_ascii_lowercase();
+    m.contains("tool") && m.contains("not found")
+}
+
+/// The base design's page, the picture laid on it.
+struct Laid {
+    pw: f64,
+    ph: f64,
+    placed: (f64, f64),
+}
+
+/// `read-design` opens a transaction and gives the page and what is on
+/// it; one `edit-design` empties it and lays the picture, another commits.
+/// The transaction cancelled when anything fails after it opened.
+fn lay_with_edit_design(
+    mcp: &mut Mcp,
+    design: &str,
+    picture: &str,
+    (w, h): (f64, f64),
+) -> Result<Laid, Failure> {
+    let read = mcp.call(
+        "read-design",
+        json!({"design_id": design, "open_transaction": true,
+               "filter": {"fields": ["design_content", "page_metadata"], "page_indices": [1]}}),
+    )?;
+    let tid = read
+        .pointer("/transaction/transaction_id")
+        .or_else(|| read.get("transaction_id"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| fail("read-design opened no transaction"))?
+        .to_string();
+    let laid = (|| {
+        let page = read_page(&read).ok_or_else(|| fail("the base design has no page"))?;
+        let placed = placement(page.width, page.height, w, h);
+        let ops = edit_operations(&page, picture, placed);
+        mcp.call(
+            "edit-design",
+            json!({"transaction_id": tid, "finalize": "keep_open",
+                   "page_index": 1, "operations": ops}),
+        )?;
+        mcp.call(
+            "edit-design",
+            json!({"transaction_id": tid, "finalize": "commit"}),
+        )?;
+        Ok(Laid {
+            pw: page.width,
+            ph: page.height,
+            placed,
+        })
+    })();
+    if laid.is_err() {
+        let _ = mcp.call(
+            "edit-design",
+            json!({"transaction_id": tid, "finalize": "cancel"}),
+        );
+    }
+    laid
+}
+
+/// The first page of a design as `read-design` gives it.
+#[derive(Debug, PartialEq)]
+struct ReadPage {
+    id: String,
+    width: f64,
+    height: f64,
+    /// The locators of what is laid on it.
+    elements: Vec<String>,
+}
+
+fn read_page(read: &Value) -> Option<ReadPage> {
+    let page = read.pointer("/design_content/pages/0");
+    let meta = read.pointer("/page_metadata/0");
+    let id = page
+        .and_then(|p| p.get("locator_id").or_else(|| p.get("id")))
+        .or_else(|| meta.and_then(|m| m.get("id")))
+        .and_then(Value::as_str)?
+        .to_string();
+    let dim = |k: &str| {
+        page.and_then(|p| p.get("dimensions"))
+            .or_else(|| meta.and_then(|m| m.get("dimensions")))
+            .and_then(|d| d.get(k))
+            .and_then(Value::as_f64)
+    };
+    let elements = page
+        .and_then(|p| p.get("elements"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|el| {
+            el.get("locator_id")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .or_else(|| {
+                    el.get("id")
+                        .and_then(Value::as_str)
+                        .map(|e| format!("{id}-{e}"))
+                })
+        })
+        .filter(|l| *l != id)
+        .collect();
+    Some(ReadPage {
+        width: dim("width").unwrap_or(1080.0),
+        height: dim("height").unwrap_or(1440.0),
+        id,
+        elements,
+    })
+}
+
+/// `edit-design`'s operations: every element on the page deleted (its
+/// background stays, under the picture and cut away after), and the
+/// picture at the top left corner, `placed` wide and high.
+fn edit_operations(page: &ReadPage, picture: &str, placed: (f64, f64)) -> Vec<Value> {
+    let mut ops: Vec<Value> = page
+        .elements
+        .iter()
+        .map(|l| json!({"type": "delete_element", "locator_id": l}))
+        .collect();
+    ops.push(json!({
+        "type": "insert_fill", "page_id": page.id, "asset_type": "image",
+        "asset_id": picture, "alt_text": "Photographie restaurée (ax-genealogy)",
+        "top": 0, "left": 0, "width": placed.0, "height": placed.1,
+    }));
+    ops
+}
+
+/// The editing tools Canva had in November 2026, kept for a server that
+/// still offers them.
+fn lay_with_transactions(
+    mcp: &mut Mcp,
+    design: &str,
+    picture: &str,
+    (w, h): (f64, f64),
+) -> Result<Laid, Failure> {
+    let tx = mcp.call("start-editing-transaction", json!({"design_id": design}))?;
+    let tid = tx
+        .pointer("/transaction/transaction_id")
+        .or_else(|| tx.pointer("/transaction/id"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| fail("start-editing-transaction gave no transaction"))?
+        .to_string();
+    let pages = tx.get("pages").cloned().unwrap_or_else(|| json!([]));
+    let page_id = pages
+        .pointer("/0/page_id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| fail("the base design has no page"))?
+        .to_string();
+    let pw = pages
+        .pointer("/0/dimension/width")
+        .and_then(Value::as_f64)
+        .unwrap_or(1080.0);
+    let ph = pages
+        .pointer("/0/dimension/height")
+        .and_then(Value::as_f64)
+        .unwrap_or(1440.0);
+    let placed = placement(pw, ph, w, h);
+    let ops = place_operations(&tx, &page_id, picture, placed);
+    mcp.call(
+        "perform-editing-operations",
+        json!({"transaction_id": tid, "operations": ops, "page_index": 1, "pages": pages}),
+    )?;
+    mcp.call("commit-editing-transaction", json!({"transaction_id": tid}))?;
+    Ok(Laid { pw, ph, placed })
 }
 
 /// A failure a tool reported in its answer rather than as an error:
@@ -1094,6 +1324,78 @@ mod tests {
         assert_eq!((back.width(), back.height()), (720, 912));
         let px = back.to_rgb8().get_pixel(700, 900).0;
         assert!(px[0] > 150 && px[1] < 90, "no white band: {px:?}");
+    }
+
+    #[test]
+    fn the_way_of_editing_follows_the_tools_the_server_offers() {
+        let names = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let now = names(&[
+            "generate-image",
+            "read-design",
+            "edit-design",
+            "export-design",
+        ]);
+        assert_eq!(choose_editing(&now).unwrap(), Editing::Design);
+        let before = names(&[
+            "start-editing-transaction",
+            "perform-editing-operations",
+            "commit-editing-transaction",
+        ]);
+        assert_eq!(choose_editing(&before).unwrap(), Editing::Transactions);
+        let both = [now.clone(), before].concat();
+        assert_eq!(choose_editing(&both).unwrap(), Editing::Design);
+        let none = choose_editing(&names(&["generate-image"])).unwrap_err();
+        assert!(tool_missing(&none), "{}", none.message);
+        assert!(tool_missing(&fail(
+            "start-editing-transaction: MCP error -32602: Tool start-editing-transaction not found"
+        )));
+        assert!(!tool_missing(&fail("read-design: Design not found")));
+    }
+
+    #[test]
+    fn read_design_gives_the_page_and_what_to_clear_from_it() {
+        // As Canva answered on 7 December 2026 (trimmed).
+        let read = json!({
+            "page_metadata": [{"id": "PBF", "index": 1, "dimensions": {"width": 1080, "height": 1440}}],
+            "transaction": {"transaction_id": "8359205469906476899"},
+            "design_content": {"pages": [{
+                "type": "fixed", "id": "PBF", "locator_id": "PBF",
+                "dimensions": {"width": 1080, "height": 1440},
+                "background": {"media": {"type": "image", "mediaId": "MBG"}},
+                "elements": [
+                    {"id": "LB1", "type": "rect", "locator_id": "PBF-LB1"},
+                    {"id": "LB2", "type": "text"},
+                ],
+            }]},
+        });
+        let page = read_page(&read).unwrap();
+        assert_eq!(
+            page,
+            ReadPage {
+                id: "PBF".into(),
+                width: 1080.0,
+                height: 1440.0,
+                elements: vec!["PBF-LB1".into(), "PBF-LB2".into()],
+            }
+        );
+        let ops = edit_operations(&page, "M9", (1080.0, 1368.0));
+        assert_eq!(ops.len(), 3);
+        assert_eq!(
+            ops[0],
+            json!({"type": "delete_element", "locator_id": "PBF-LB1"})
+        );
+        assert_eq!(ops[2]["type"], "insert_fill");
+        assert_eq!(ops[2]["page_id"], "PBF");
+        assert_eq!(ops[2]["asset_id"], "M9");
+        // Only the page's metadata: its size still known, nothing to clear.
+        let bare =
+            json!({"page_metadata": [{"id": "PBF", "dimensions": {"width": 90, "height": 120}}]});
+        let page = read_page(&bare).unwrap();
+        assert_eq!(
+            (page.width, page.height, page.elements.len()),
+            (90.0, 120.0, 0)
+        );
+        assert!(read_page(&json!({})).is_none());
     }
 
     #[test]

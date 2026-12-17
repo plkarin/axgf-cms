@@ -1511,43 +1511,44 @@ abbr.presumed { text-decoration: none; }
 .band-label span { margin-inline-start: 0.4rem; text-transform: none; letter-spacing: 0; }
 .band-label.unplaced strong { color: var(--warning); }
 
-/* The classic chart's columns (src/chart.rs; the operator's reviews of 27
-   and 28 October 2026): one generation each, the oldest at the left, a
-   faint band down the page behind its cards, the person's own tinted with
-   the accent. Its name heads it in spaced capitals in the accent, the
-   count under it, and the head stays in view while the page scrolls down
-   the chart. */
-.band-zone.relative {
-  inset-inline-end: auto;
+/* The classic chart's rows (src/chart.rs; the operator's reviews of 27 and
+   28 October and 17 December 2026): one generation each, the oldest at the
+   top, a faint band across the page behind its cards, the person's own
+   tinted with the accent. Its name stands at its start in spaced capitals in
+   the accent, the count under it, in a gutter that tree.js keeps in view
+   while the chart is panned along. */
+.tree-canvas[data-chart] .band-zone.relative {
+  inset-inline: 0;
   border-radius: 14px;
   background: color-mix(in srgb, var(--text-primary) 3.5%, transparent);
 }
-.band-zone.relative.is-centre { background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.tree-colheads {
-  position: sticky;
-  inset-block-start: var(--stick-top);
-  z-index: 8;
-  block-size: 56px; /* HEAD in chart.rs */
-  pointer-events: none;
-}
-.tree-colhead {
+.tree-canvas[data-chart] .band-zone.relative.is-centre { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.tree-canvas[data-chart] .tcard.is-restricted { height: 62px; border-radius: 12px; }
+.tree-rowheads {
   position: absolute;
-  inset-block-start: 4px;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: 132px; /* GUTTER in chart.rs */
+  z-index: 8;
+  pointer-events: none;
+  will-change: transform;
+}
+.tree-rowhead {
+  position: absolute;
+  inset-inline: 0 10px;
   display: grid;
-  justify-items: center;
   align-content: center;
-  gap: 1px;
-  min-block-size: 44px;
-  padding: 0.2rem 0.35rem;
+  justify-items: start;
+  gap: 2px;
+  padding: 0.2rem 0.55rem;
   box-sizing: border-box;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--surface-raised) 90%, transparent);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-  text-align: center;
+  background: var(--surface-raised);
+  box-shadow: 8px 0 14px -10px rgb(var(--shadow-rgb) / 0.6);
   line-height: 1.15;
 }
-.tree-colhead strong {
+[dir="rtl"] .tree-rowhead { box-shadow: -8px 0 14px -10px rgb(var(--shadow-rgb) / 0.6); }
+.tree-rowhead strong {
   color: var(--accent);
   font-size: var(--type-micro);
   font-weight: var(--weight-semi);
@@ -1556,30 +1557,37 @@ abbr.presumed { text-decoration: none; }
   /* A name breaks between its words, never inside one. */
   overflow-wrap: normal;
 }
-.tree-colhead span { color: var(--text-secondary); font-size: var(--type-micro); }
-.tree-colhead.is-centre strong { color: var(--text-primary); }
-/* The chart is read down the page (2026-10-28), and the record beside it is
-   narrower, growing with the page as it always has (one page scroll, not
-   three: tests/panel_layout.rs). */
+.tree-rowhead span { color: var(--text-secondary); font-size: var(--type-micro); }
+.tree-rowhead.is-centre strong { color: var(--text-primary); }
+/* The chart is read down the page, a row per generation; a row wider than
+   its column is panned along, by its scrollbar or by dragging it
+   (tree.js), never cut. The record beside it keeps one width. */
 .tree-scroll:has(> .tree-canvas[data-chart]) {
   position: static;
   will-change: auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-gutter: auto;
 }
+.tree-scroll.is-pannable { cursor: grab; }
+.tree-scroll.is-panning { cursor: grabbing; user-select: none; }
+.tree-scroll.is-panning .tcard { pointer-events: none; }
 .tree-split:has(.tree-canvas[data-chart]) {
   grid-template-columns: minmax(0, 1fr) clamp(300px, 24vw, 380px);
 }
 /* Narrower than this, the chart takes the page's width and the record
-   follows it, below: beside it, the chart would be scaled too small. */
-@media (max-width: 1200px) {
+   follows it, below: beside it, the chart would be too narrow to read. */
+@media (max-width: 1080px) {
   .tree-split:has(.tree-canvas[data-chart]) { grid-template-columns: minmax(0, 1fr); }
 }
+.tree-hint { margin: -0.35rem 0 0.75rem; }
 /* Fitted by tree.js (`data-fit`): the drawing was scaled to its column or
    redrawn as a column of generations, so the column is clipped across,
    never scrolled — a card's open sheet, laid out though hidden, must not
    widen the page — and nobody in it is cut off. Down the page nothing is
    clipped, and the chart's column heads stick to the window. Without
    scripts the column scrolls instead. */
-.tree-split[data-fit] .tree-scroll {
+.tree-split[data-fit] .tree-scroll:not(:has(> .tree-canvas[data-chart])) {
   overflow-x: clip;
   overflow-y: visible;
   padding-bottom: 0;
@@ -1602,7 +1610,7 @@ abbr.presumed { text-decoration: none; }
   flex-direction: column;
   gap: 0.6rem;
 }
-.tree-split[data-fit="stack"] .tree-canvas :is(.tree-wires, .band-zone, .tree-colheads),
+.tree-split[data-fit="stack"] .tree-canvas :is(.tree-wires, .band-zone, .tree-rowheads),
 .tree-split[data-fit="stack"] .tree-canvas > .band-label { display: none; }
 .tree-split[data-fit="stack"] .tree-row {
   display: grid;
@@ -1659,7 +1667,7 @@ abbr.presumed { text-decoration: none; }
     flex-direction: column;
     gap: 0.6rem;
   }
-  .tree-canvas :is(.tree-wires, .band-zone, .tree-colheads),
+  .tree-canvas :is(.tree-wires, .band-zone, .tree-rowheads),
   .tree-canvas > .band-label { display: none; }
   .tree-row {
     display: grid;
@@ -1691,6 +1699,11 @@ abbr.presumed { text-decoration: none; }
     inline-size: auto !important;
     width: auto !important;
   }
+  /* The chart's cards, two to a line: their words wrap rather than cut. */
+  .tree-row .tcard.tc-rich { height: auto; min-block-size: 62px; }
+  .tree-row .tc-rich .tc-face { padding-block: 0.45rem; align-items: flex-start; gap: 0.4rem; padding-inline: 0.6rem 0.4rem; }
+  .tree-row .tc-rich .tc-avatar { inline-size: 30px; block-size: 30px; }
+  .tree-row .tc-rich :is(.tname, .tc-life, .tc-kin) { white-space: normal; overflow-wrap: anywhere; }
   .tree-row .tcard .tc-more,
   .tree-row .tcard.is-open .tc-more {
     position: fixed;
@@ -2064,6 +2077,66 @@ abbr.presumed { text-decoration: none; }
   z-index: 3;
 }
 .tcard.is-root .tname { color: var(--accent); }
+
+/* A card on the chart (2026-12-17, "wider, a little more on it"): the
+   portrait or the initials in a ring, the name, the years and what the
+   person is to the one in the middle, all at once. Matches CARD_W and
+   CARD_H in chart.rs. A click selects it (the ring), with no sheet over the
+   chart. */
+.tcard.tc-rich { height: 62px; border-radius: 12px; }
+.tcard.tc-rich::before { inset-block: 10px; inset-inline-start: 5px; }
+.tc-rich .tc-face {
+  gap: 0.55rem;
+  padding-inline: 0.75rem 0.55rem;
+  cursor: pointer;
+}
+.tc-avatar {
+  flex: none;
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-raised));
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.tc-avatar img { inline-size: 100%; block-size: 100%; object-fit: cover; }
+.tc-avatar .tc-initials {
+  inline-size: auto;
+  block-size: auto;
+  background: none;
+  font-size: var(--type-small);
+}
+.tc-body {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  display: grid;
+  gap: 1px;
+  line-height: 1.2;
+}
+.tc-rich .tname { flex: none; }
+.tc-life,
+.tc-rich .tc-kin {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tc-life {
+  font-size: var(--type-label);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.tc-life:empty { display: none; }
+.tc-life abbr { text-decoration: none; }
+.tc-rich .tc-kin {
+  font-size: var(--type-micro);
+  font-weight: var(--weight-semi);
+  letter-spacing: 0.02em;
+}
+.tc-rich .tc-kin.is-root { color: var(--text-secondary); }
+.tc-rich .conf-dot { align-self: flex-start; margin-block-start: 0.7rem; }
+.tc-rich .tc-dup { align-self: flex-start; margin-block-start: 0.45rem; }
 
 .sr-only {
   position: absolute;

@@ -51,6 +51,10 @@
           own, so neither needs a "centre here" of its own (2026-10-23).
           Editors get one more: editing is entered here and nowhere else in
           the panel. -#}
+      {#- On the tree, a click on a card selects the person (2026-12-17):
+          moving the tree onto them is asked for here, or by a second click
+          on their card. -#}
+      {% if tree_root and tree_root != p.id %}<a class="btn small panel-centre" href="/tree?root={{ p.id }}&amp;sel={{ p.id }}" data-centre="{{ p.id }}">{{ t("tree-card-centre") }}</a>{% endif %}
       <a class="btn small panel-open-full" href="/person/{{ p.id }}"
          title="{{ t('record-open-full-title') }}">{{ t("record-open-full-page") }}</a>
       {% if may_write %}<a class="btn small ghost" href="/admin/person/{{ p.id }}/edit{% if edit_tab %}#{{ edit_tab }}{% endif %}">{{ t("record-edit") }}</a>{% endif %}

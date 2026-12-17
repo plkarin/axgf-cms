@@ -336,7 +336,7 @@ fn wrap_width(q: &TreeQuery, headers: &HeaderMap) -> f64 {
 }
 
 /// Depth shown above and below the root when none is requested.
-const DEFAULT_DEPTH: usize = 3;
+const DEFAULT_DEPTH: usize = 2;
 /// Upper bound on depth. Past this a "focused" view is the whole bundle again.
 const MAX_DEPTH: usize = 8;
 
@@ -586,6 +586,7 @@ pub async fn tree(
         context! {
             nav => "tree",
             root_kin,
+            tree_root => focus.as_ref().and_then(|f| f.get("root")).and_then(Value::as_str),
             status,
             // This page is a diagram six thousand pixels tall, and following a
             // line while panning it is the task. The ambient drift is held off
@@ -680,6 +681,10 @@ pub async fn tree_panel(
                     p,
                     root_kin,
                     status,
+                    // The grid's panel offers to move the tree onto the
+                    // person, now that a click on a card only selects them
+                    // (2026-12-17); the river moves from its own cards.
+                    tree_root => if q.river.is_none() { q.root.clone() } else { None },
                     compact => true,
                     max_upload_mb => state.limits().document_mb,
                     document_types => crate::documents::document_type_options(chrome.lang),

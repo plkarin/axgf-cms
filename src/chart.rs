@@ -1,5 +1,6 @@
 //! The family around one person as a classic chart (the operator's reviews of
-//! 27 and 28 October 2026, docs/adr/0019).
+//! 27 and 28 October 2026, docs/adr/0019; drawn top to bottom since
+//! 17 December 2026, docs/adr/0054).
 //!
 //! The tree page used to lay out the family around a person by the bundle's
 //! own generation numbers ([`crate::tree`]): everyone of one generation on one
@@ -10,26 +11,28 @@
 //! clean, never crossing.
 //!
 //! A family around one person is two trees joined at that person, drawn
-//! across the page, one column per generation, the oldest on the left:
+//! down the page as a family chart traditionally is, one row per
+//! generation, the oldest at the top (the operator's review of 17 December
+//! 2026; from 28 October to then the generations were columns, the oldest
+//! on the left):
 //!
-//! * **Ancestors**, to their left: beside each person their father and
-//!   mother, the father above, each beside their own parents further left.
-//!   An ancestor's other partners stand with them in their column, on the
-//!   outer side.
-//! * **Descendants**, to their right: the person and their partners one above
-//!   the other in their column, each couple's children in the next column,
-//!   the first level with the couple and the others below, each child with
-//!   their own partners and children, and so on.
+//! * **Ancestors**, above: over each person their father and mother, the
+//!   father on the left, each under their own parents further up. An
+//!   ancestor's other partners stand with them in their row, on the outer
+//!   side.
+//! * **Descendants**, below: the person and their partners side by side in
+//!   their row, each couple's children in the row under it, centred under
+//!   the couple where the families beside them allow, each child with their
+//!   own partners and children, and so on.
 //!
-//! A generation is a column, so the chart is as wide as the generations it
-//! shows and never as wide as its largest family: it is read down the page,
-//! never across a scrollbar that hides people (2026-10-28; until then the
-//! generations were rows, and ten grandchildren side by side ran off the
-//! screen). Every person's subtree has a band of the page to itself and the
-//! bands of two people never overlap, so a couple's bracket or a family's
-//! comb never crosses another. A person the chart reaches a second time —
-//! cousins who married, an ancestor on two lines — is drawn again where the
-//! line needs them, marked as the same person, and not followed further.
+//! Every person's subtree has a band of the page to itself and the bands of
+//! two people never overlap, so a couple's bracket or a family's comb never
+//! crosses another. A person the chart reaches a second time — cousins who
+//! married, an ancestor on two lines — is drawn again where the line needs
+//! them, marked as the same person, and not followed further. How many
+//! generations it shows is the reader's choice, a few each way: the page
+//! moves through the family a few rows at a time rather than showing all of
+//! it at once (tree.js animates each move).
 //!
 //! Each line to a child says who the child is to the family: its colour the
 //! child's side (a son, a daughter), its pattern how they belong to it when
@@ -46,30 +49,34 @@ use serde_json::Value;
 use crate::tree::{Band, Card, Edge, FamilyEdges, TreeLayout};
 use crate::view::{self, Confidence};
 
-/// A card, folded: one line, the first given name and an initial — lower on
-/// 2026-10-28 ("more compact still"), and as wide as the whole family's
-/// cards: narrower, one name in fifteen of a real family was cut.
-pub const CARD_W: f64 = 120.0;
-pub const CARD_H: f64 = 30.0;
-/// How far a card reaches down its column.
-const SPAN: f64 = CARD_H;
-/// Between brothers and sisters, one above the other.
-const GAP: f64 = 8.0;
-/// Between partners: their bracket stands beside them, so they stand close.
-const PARTNER_GAP: f64 = 8.0;
+/// A card on the chart (17 December 2026, "wider, a little more on it"): the
+/// portrait or the initials, the name, the years and what the person is to
+/// the one in the middle, on three short lines.
+pub const CARD_W: f64 = 216.0;
+pub const CARD_H: f64 = 62.0;
+/// How far a card reaches along its row.
+const SPAN: f64 = CARD_W;
+/// Between brothers and sisters, side by side.
+const GAP: f64 = 14.0;
+/// Between partners: their bracket runs under them, so they stand close.
+const PARTNER_GAP: f64 = 14.0;
 /// Between two families' children, and between the two sides of a couple's
 /// ancestry.
-const GROUP: f64 = 20.0;
-/// From one generation's column to the next: a couple's bracket and its
-/// knot, the family's comb, and each child's own coloured branch.
-const LINK_W: f64 = 40.0;
-/// How far a couple's bracket stands out from their cards.
-const BRACKET: f64 = 11.0;
-const MARGIN: f64 = 10.0;
-/// Room above the columns for each one's name ("Grandparents").
-pub const HEAD: f64 = 56.0;
+const GROUP: f64 = 30.0;
+/// From one generation's row to the next: a couple's bracket and its knot,
+/// the family's comb, and each child's own coloured branch.
+pub const LINK_H: f64 = 66.0;
+/// How far a couple's bracket hangs under their cards.
+const BRACKET: f64 = 13.0;
+const MARGIN: f64 = 12.0;
+/// Room at the start of the rows for each one's name ("Grandparents").
+pub const GUTTER: f64 = 132.0;
+/// Room above the first row.
+pub const HEAD: f64 = 14.0;
+/// How far a row's tinted zone reaches past its cards, up and down.
+const ZONE_PAD: f64 = 10.0;
 
-/// One card in a block, where it stands down its column relative to the
+/// One card in a block, where it stands along its row relative to the
 /// block.
 #[derive(Debug, Clone)]
 struct Slot {
@@ -80,7 +87,7 @@ struct Slot {
     dup: bool,
 }
 
-/// Where a line to a child leaves from, in the parents' column: a couple's
+/// Where a line to a child leaves from, in the parents' row: a couple's
 /// knot or one parent's card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum From {
@@ -90,7 +97,7 @@ enum From {
 
 #[derive(Debug, Clone)]
 enum Wire {
-    /// Two partners in one column, joined by a bracket.
+    /// Two partners in one row, joined by a bracket.
     Union {
         a: usize,
         b: usize,
@@ -98,8 +105,8 @@ enum Wire {
         /// One marriage of a polygamous union (docs/adr/0021).
         poly: bool,
     },
-    /// A parentage: from the parents' column to the child's, the next one
-    /// to the right.
+    /// A parentage: from the parents' row to the child's, the next one
+    /// down.
     Parent {
         from: From,
         /// The parents' ids, space-separated: the highlight lights the line
@@ -112,7 +119,7 @@ enum Wire {
 }
 
 /// A laid-out subtree: its cards and lines, and the band of the page it
-/// takes down every column.
+/// takes along every row.
 #[derive(Debug, Clone, Default)]
 struct Block {
     slots: Vec<Slot>,
@@ -253,8 +260,8 @@ impl Chart<'_> {
         cs
     }
 
-    /// `id` in column `level`, their partners with them, and in the next
-    /// column each couple's children, as far as `self.down`. Returns the
+    /// `id` in row `level`, their partners with them, and in the next
+    /// row each couple's children, as far as `self.down`. Returns the
     /// block and the key of `id`'s own card.
     fn descend(&mut self, id: &str, level: i64) -> (Block, usize) {
         let me = self.slot(id, level);
@@ -263,8 +270,9 @@ impl Chart<'_> {
             return (Block::line(vec![me]), key);
         }
         let fams = self.unions(id);
-        // The column: the person, and the partner of each union — the first
-        // union's above when there are several, the others below, in order.
+        // The row: the person, and the partner of each union — the first
+        // union's before them when there are several, the others after, in
+        // order.
         let mut above: Vec<(usize, Slot)> = Vec::new();
         let mut below: Vec<(usize, Slot)> = Vec::new();
         let mut alone: Vec<usize> = Vec::new();
@@ -309,9 +317,9 @@ impl Chart<'_> {
             }
         }
 
-        // Each union's children, beside the couple: in the order of the
-        // couples' brackets, top to bottom, each family starting level with
-        // its own couple where the families before it allow.
+        // Each union's children, under the couple: in the order of the
+        // couples' brackets, along the row, each family centred under its
+        // own couple where the families before it allow.
         let knot = |block: &Block, i: usize| match partner[i] {
             Some(q) => union_at(me_at, block.at_of(q)),
             None => {
@@ -350,25 +358,24 @@ impl Chart<'_> {
                 let Some(&k0) = kids.first() else {
                     continue;
                 };
-                // The first child level with the couple's knot and the others
-                // below (2026-10-28): the chart is read down the page, and a
-                // person stays at the top of their own family rather than in
-                // the middle of it — with seventeen children, the person in
-                // the middle of the page had sunk below the first screen.
-                let mut d = knot(&block, i) - group.centre_of(k0);
-                // A family after a taller one starts below it, so that its
-                // comb never meets that family's...
+                let kl = *kids.last().unwrap_or(&k0);
+                let mid = |g: &Block| (g.centre_of(k0) + g.centre_of(kl)) / 2.0;
+                // The family centred under its couple's knot, as a family
+                // chart is drawn (2026-12-17)...
+                let mut d = knot(&block, i) - mid(&group);
+                // ...but a family after a wider one starts beside it, so that
+                // its comb never meets that family's...
                 if group.lo + d < boundary + GROUP {
                     d = boundary + GROUP - group.lo;
                 }
                 group.shift(d);
-                // ...and a later partner moves down with their children, level
-                // with the first, the knot beside them: never twice as far, as
-                // the middle of a bracket stretched past that family would put
-                // them (`chart` sets each knot level with the first child).
+                // ...and a later partner moves along with their children, the
+                // knot between the couple over the middle of them: never
+                // stranded at the far end of a bracket stretched past the
+                // families before theirs.
                 if let Some(q) = partner[i] {
                     let qa = block.at_of(q);
-                    let m = group.centre_of(k0) - (qa + SPAN / 2.0);
+                    let m = 2.0 * mid(&group) - me_at - SPAN - qa;
                     if qa > me_at && m > 0.0 {
                         let mut hi = block.hi;
                         for s in block.slots.iter_mut() {
@@ -388,8 +395,8 @@ impl Chart<'_> {
         (block, key)
     }
 
-    /// The parents of `child` (their first family) in column `level`, one
-    /// above the other, each beside their own ancestry, as far as
+    /// The parents of `child` (their first family) in row `level`, side
+    /// by side, each beside their own ancestry, as far as
     /// `-self.up`. Returns the block, the parents' card keys, how sure the
     /// child's parentage is, and how the child belongs to the family.
     #[allow(clippy::type_complexity)]
@@ -464,8 +471,8 @@ impl Chart<'_> {
         }
     }
 
-    /// One ancestor in column `level`: their card, their other partners with
-    /// them on the `outer` side, and their own parents to the left.
+    /// One ancestor in row `level`: their card, their other partners with
+    /// them on the `outer` side, and their own parents above.
     fn ancestor(&mut self, id: &str, level: i64, via: usize, outer: i32) -> (Block, usize) {
         let me = self.slot(id, level);
         let key = me.key;
@@ -524,12 +531,12 @@ impl Chart<'_> {
     }
 }
 
-/// Down the column, the middle of the bracket between two partners.
+/// Along the row, the middle of the bracket between two partners.
 fn union_at(a: f64, b: f64) -> f64 {
     (a.min(b) + a.max(b) + SPAN) / 2.0
 }
 
-/// Where a child stands level with their parents: the middle of the couple's
+/// Where a child stands under their parents: the middle of the couple's
 /// bracket, or of a lone parent's card.
 fn parents_mid(pb: &Block, p0: usize, p1: usize) -> f64 {
     if p0 == p1 {
@@ -539,9 +546,9 @@ fn parents_mid(pb: &Block, p0: usize, p1: usize) -> f64 {
     }
 }
 
-/// The family around `root`: `up` generations of ancestors in the columns to
-/// their left, `down` generations of descendants to their right, everyone's
-/// partners in their own column.
+/// The family around `root`: `up` generations of ancestors in the rows
+/// above them, `down` generations of descendants in the rows below,
+/// everyone's partners in their own row.
 pub fn chart(flat: &Value, root: &str, up: usize, down: usize) -> TreeLayout {
     let empty = serde_json::Map::new();
     let persons = flat
@@ -584,16 +591,16 @@ pub fn chart(flat: &Value, root: &str, up: usize, down: usize) -> TreeLayout {
 
     let newest = block.slots.iter().map(|s| s.level).max().unwrap_or(0);
     let oldest = block.slots.iter().map(|s| s.level).min().unwrap_or(0);
-    let x_of = |level: i64| MARGIN + (level - oldest) as f64 * (CARD_W + LINK_W);
-    let top = HEAD + MARGIN;
+    let left = GUTTER + MARGIN;
+    let y_of = |level: i64| HEAD + ZONE_PAD + (level - oldest) as f64 * (CARD_H + LINK_H);
     let body = block.hi - block.lo;
     let pos: BTreeMap<usize, (f64, f64, i64, String)> = block
         .slots
         .iter()
-        .map(|s| (s.key, (x_of(s.level), top + s.at, s.level, s.id.clone())))
+        .map(|s| (s.key, (left + s.at, y_of(s.level), s.level, s.id.clone())))
         .collect();
 
-    // The columns, the oldest first, as the page reads them.
+    // The rows, the oldest first, as the page reads them.
     let mut bands: Vec<Band> = Vec::new();
     for level in oldest..=newest {
         let mut cards: Vec<Card> = block
@@ -604,8 +611,8 @@ pub fn chart(flat: &Value, root: &str, up: usize, down: usize) -> TreeLayout {
                 let mut card = crate::tree::card_for(
                     &s.id,
                     persons.get(&s.id),
-                    x_of(level),
-                    top + s.at,
+                    left + s.at,
+                    y_of(level),
                     s.id == root && !s.dup,
                 );
                 card.w = CARD_W;
@@ -613,20 +620,20 @@ pub fn chart(flat: &Value, root: &str, up: usize, down: usize) -> TreeLayout {
                 card
             })
             .collect();
-        cards.sort_by(|a, b| a.y.total_cmp(&b.y));
+        cards.sort_by(|a, b| a.x.total_cmp(&b.x));
         bands.push(Band {
             label: String::new(),
             sublabel: String::new(),
             count: cards.len(),
             generation: None,
             cards,
-            y: HEAD,
+            y: y_of(level) - ZONE_PAD,
             rows: 1,
-            height: body + 2.0 * MARGIN,
+            height: CARD_H + 2.0 * ZONE_PAD,
             unplaced: false,
             relative: Some(level),
-            x: x_of(level),
-            w: CARD_W,
+            x: left,
+            w: body,
         });
     }
 
@@ -647,11 +654,12 @@ pub fn chart(flat: &Value, root: &str, up: usize, down: usize) -> TreeLayout {
         node: None,
         emblem: None,
     };
-    // A couple's bracket, beside their cards, and the knot on it.
+    // A couple's bracket, under their cards, from the middle of one to the
+    // middle of the other, and the knot on it.
     let bracket = |a: &(f64, f64, i64, String), b: &(f64, f64, i64, String)| {
-        let (y1, y2) = (a.1.min(b.1) + CARD_H / 2.0, a.1.max(b.1) + CARD_H / 2.0);
-        let x0 = a.0 + CARD_W;
-        (x0, x0 + BRACKET, y1, y2)
+        let (x1, x2) = (a.0.min(b.0) + CARD_W / 2.0, a.0.max(b.0) + CARD_W / 2.0);
+        let y0 = a.1 + CARD_H;
+        (y0, y0 + BRACKET, x1, x2)
     };
     let mut unions: Vec<(usize, usize, Option<f64>, bool)> = Vec::new();
     let mut combs: BTreeMap<From, Vec<Kid>> = BTreeMap::new();
@@ -672,34 +680,40 @@ pub fn chart(flat: &Value, root: &str, up: usize, down: usize) -> TreeLayout {
             }),
         }
     }
-    // A couple's knot stands on their bracket level with their first child:
-    // in its middle above the ancestors, whose child stands there, and lower
-    // for a later couple whose family starts below a taller one.
+    // A couple's knot stands on their bracket over the middle of their
+    // children: in its middle when the children are centred under them, and
+    // nearer one end when the families beside them pushed theirs along.
     let knot = |a: usize, b: usize| {
-        let (x0, xb, y1, y2) = bracket(pos.get(&a)?, pos.get(&b)?);
-        let first = combs
+        let (y0, yb, x1, x2) = bracket(pos.get(&a)?, pos.get(&b)?);
+        let xs: Vec<f64> = combs
             .get(&From::Union(a, b))
             .into_iter()
             .flatten()
             .filter_map(|kid| pos.get(&kid.key))
-            .map(|p| p.1 + CARD_H / 2.0)
-            .reduce(f64::min);
-        let at = first.map_or((y1 + y2) / 2.0, |y| y.clamp(y1, y2));
-        Some((x0, xb, y1, y2, at))
+            .map(|p| p.0 + CARD_W / 2.0)
+            .collect();
+        let at = match (
+            xs.iter().copied().reduce(f64::min),
+            xs.iter().copied().reduce(f64::max),
+        ) {
+            (Some(lo), Some(hi)) => ((lo + hi) / 2.0).clamp(x1, x2),
+            _ => (x1 + x2) / 2.0,
+        };
+        Some((y0, yb, x1, x2, at))
     };
     for &(a, b, conf, poly) in &unions {
-        let Some((x0, xb, y1, y2, at)) = knot(a, b) else {
+        let Some((y0, yb, x1, x2, at)) = knot(a, b) else {
             continue;
         };
         let c = Confidence::new(conf.unwrap_or(0.8));
         let mut e = edge(
             "spouse",
-            format!("M {x0:.1} {y1:.1} H {xb:.1} V {y2:.1} H {x0:.1}"),
+            format!("M {x1:.1} {y0:.1} V {yb:.1} H {x2:.1} V {y0:.1}"),
             &c,
             pos[&a].3.clone(),
             pos[&b].3.clone(),
         );
-        e.node = Some([xb, at]);
+        e.node = Some([at, yb]);
         // A polygamous union's marriage: its own pattern and knot, apart
         // from a couple's (docs/adr/0021).
         if poly {
@@ -708,29 +722,29 @@ pub fn chart(flat: &Value, root: &str, up: usize, down: usize) -> TreeLayout {
         edges.push(e);
     }
     // Each family's lines: from the couple's knot (or a lone parent's card)
-    // to a comb, and from the comb to each child, in the child's own colour
-    // and pattern. An only child's line is theirs all the way.
+    // down to a comb, and from the comb down to each child, in the child's
+    // own colour and pattern. An only child's line is theirs all the way.
     for (from, kids) in &combs {
         let source = match from {
-            From::Card(k) => pos.get(k).map(|p| (p.0 + CARD_W, p.1 + CARD_H / 2.0)),
-            From::Union(a, b) => knot(*a, *b).map(|(_, xb, _, _, at)| (xb, at)),
+            From::Card(k) => pos.get(k).map(|p| (p.0 + CARD_W / 2.0, p.1 + CARD_H)),
+            From::Union(a, b) => knot(*a, *b).map(|(_, yb, _, _, at)| (at, yb)),
         };
         let Some((sx, sy)) = source else { continue };
         let ends: Vec<End> = kids
             .iter()
             .filter_map(|kid| {
                 pos.get(&kid.key).map(|p| End {
-                    x: p.0,
-                    y: p.1 + CARD_H / 2.0,
+                    x: p.0 + CARD_W / 2.0,
+                    y: p.1,
                     id: p.3.clone(),
                     kid,
                 })
             })
             .collect();
-        let Some(cx) = ends.first().map(|e| e.x) else {
+        let Some(cy) = ends.first().map(|e| e.y) else {
             continue;
         };
-        let bx = sx + (cx - sx) * 0.45;
+        let by = sy + (cy - sy) * 0.5;
         let branch = |d: String, end: &End| {
             let c = Confidence::new(end.kid.conf.unwrap_or(0.8));
             let mut e = edge("parent", d, &c, end.kid.parents.clone(), end.id.clone());
@@ -739,18 +753,18 @@ pub fn chart(flat: &Value, root: &str, up: usize, down: usize) -> TreeLayout {
             e
         };
         if let [only] = ends.as_slice() {
-            let cy = only.y;
+            let cx = only.x;
             edges.push(branch(
-                format!("M {sx:.1} {sy:.1} H {bx:.1} V {cy:.1} H {cx:.1}"),
+                format!("M {sx:.1} {sy:.1} V {by:.1} H {cx:.1} V {cy:.1}"),
                 only,
             ));
             continue;
         }
-        let y0 = ends.iter().map(|e| e.y).fold(sy, f64::min);
-        let y1 = ends.iter().map(|e| e.y).fold(sy, f64::max);
+        let x0 = ends.iter().map(|e| e.x).fold(sx, f64::min);
+        let x1 = ends.iter().map(|e| e.x).fold(sx, f64::max);
         let mut stem = edge(
             "stem",
-            format!("M {sx:.1} {sy:.1} H {bx:.1} V {y0:.1} V {y1:.1}"),
+            format!("M {sx:.1} {sy:.1} V {by:.1} H {x0:.1} H {x1:.1}"),
             &Confidence::new(1.0),
             ends[0].kid.parents.clone(),
             String::new(),
@@ -763,18 +777,18 @@ pub fn chart(flat: &Value, root: &str, up: usize, down: usize) -> TreeLayout {
         );
         edges.push(stem);
         for e in &ends {
-            let cy = e.y;
-            edges.push(branch(format!("M {bx:.1} {cy:.1} H {cx:.1}"), e));
+            let cx = e.x;
+            edges.push(branch(format!("M {cx:.1} {by:.1} V {cy:.1}"), e));
         }
     }
 
     let generations = crate::tree::assign_generations(flat);
     let drawn = block.slots.iter().filter(|s| !s.dup).count();
     TreeLayout {
-        // The newest column's couples keep their brackets and knots, beside
+        // The newest row's couples keep their brackets and knots, under
         // their cards, inside the drawing.
-        width: x_of(newest) + CARD_W + LINK_W / 2.0 + MARGIN,
-        height: top + body + MARGIN,
+        width: left + body + MARGIN,
+        height: y_of(newest) + CARD_H + BRACKET + ZONE_PAD + MARGIN,
         bands,
         edges,
         person_count: drawn,
@@ -884,27 +898,27 @@ pub fn relate(
     }
 }
 
-/// A tie of rite between two cards, at their top-left corners: a curve, so
-/// that it never runs along a family's straight lines. In one column it
-/// bows out from the cards' start; between two columns it goes from the
-/// earlier card's end to the later card's start.
+/// A tie of rite between two cards, given their top-left corners: a curve,
+/// so that it never runs along a family's straight lines. In one row it bows
+/// up from the cards' tops; between two rows it goes from the earlier card's
+/// foot to the later card's head.
 fn rite_arc(a: (f64, f64), b: (f64, f64)) -> String {
-    let mid = CARD_H / 2.0;
-    let (ay, by) = (a.1 + mid, b.1 + mid);
-    if (a.0 - b.0).abs() < 1.0 {
-        let x = a.0;
-        let bow = 18.0 + ((by - ay).abs() / 12.0).min(22.0);
+    let mid = CARD_W / 2.0;
+    let (ax, bx) = (a.0 + mid, b.0 + mid);
+    if (a.1 - b.1).abs() < 1.0 {
+        let y = a.1;
+        let bow = 16.0 + ((bx - ax).abs() / 14.0).min(24.0);
         return format!(
-            "M {x:.1} {ay:.1} C {:.1} {ay:.1} {:.1} {by:.1} {x:.1} {by:.1}",
-            x - bow,
-            x - bow
+            "M {ax:.1} {y:.1} C {ax:.1} {:.1} {bx:.1} {:.1} {bx:.1} {y:.1}",
+            y - bow,
+            y - bow
         );
     }
-    let (l, r) = if a.0 < b.0 { (a, b) } else { (b, a) };
-    let (sx, sy) = (l.0 + CARD_W, l.1 + mid);
-    let (ex, ey) = (r.0, r.1 + mid);
-    let cx = (sx + ex) / 2.0;
-    format!("M {sx:.1} {sy:.1} C {cx:.1} {sy:.1} {cx:.1} {ey:.1} {ex:.1} {ey:.1}")
+    let (u, l) = if a.1 < b.1 { (a, b) } else { (b, a) };
+    let (sx, sy) = (u.0 + mid, u.1 + CARD_H);
+    let (ex, ey) = (l.0 + mid, l.1);
+    let cy = (sy + ey) / 2.0;
+    format!("M {sx:.1} {sy:.1} C {sx:.1} {cy:.1} {ex:.1} {cy:.1} {ex:.1} {ey:.1}")
 }
 
 /// The cards' own dress, for the chart and the whole family alike (the
@@ -1102,70 +1116,67 @@ mod tests {
         out
     }
 
-    /// A card's column (its left edge) and its middle down the page.
+    /// A card's row (its top) and its middle along the row.
     fn at(l: &TreeLayout, id: &str) -> (f64, f64) {
         l.bands
             .iter()
             .flat_map(|b| &b.cards)
             .find(|c| c.id == id && !c.dup)
-            .map(|c| (c.x, c.y + CARD_H / 2.0))
+            .map(|c| (c.y, c.x + CARD_W / 2.0))
             .unwrap()
     }
 
     #[test]
-    fn the_chart_puts_ancestors_left_and_descendants_right() {
+    fn the_chart_puts_ancestors_above_and_descendants_below() {
         let l = chart(&family(), "root", 3, 3);
         assert!(at(&l, "dad").0 < at(&l, "root").0 && at(&l, "gd1").0 < at(&l, "dad").0);
         assert!(at(&l, "k1").0 > at(&l, "root").0 && at(&l, "g1").0 > at(&l, "k1").0);
-        assert_eq!(
-            at(&l, "wife").0,
-            at(&l, "root").0,
-            "a partner in their column"
-        );
+        assert_eq!(at(&l, "wife").0, at(&l, "root").0, "a partner in their row");
         assert_eq!(
             at(&l, "gm1b").0,
             at(&l, "gd1").0,
-            "an ancestor's other partner in their column"
+            "an ancestor's other partner in their row"
         );
         assert_eq!(l.bands.first().unwrap().relative, Some(-2));
         assert_eq!(l.bands.last().unwrap().relative, Some(2));
-        // A child stands level with their parents' knot, the father above.
+        // A child stands under the middle of their parents' bracket, the
+        // father on the left.
         let (dad, mum, root) = (at(&l, "dad").1, at(&l, "mum").1, at(&l, "root").1);
         assert!(dad < root && root < mum);
         assert!((root - (dad + mum) / 2.0).abs() < 0.5);
-        // A family starts level with its couple's knot, the person at the top
-        // of their family: the first child of the first marriage is level
-        // with the knot between the wife (above) and the person.
-        let (wife, k1) = (at(&l, "wife").1, at(&l, "k1").1);
+        // The first marriage's family is centred under its couple's knot,
+        // the wife before the person, its children in order of birth.
+        let (wife, k1, k3) = (at(&l, "wife").1, at(&l, "k1").1, at(&l, "k3").1);
         assert!(wife < root);
-        assert!((k1 - (wife + root) / 2.0).abs() < 0.5);
-        assert!(at(&l, "k2").1 > k1 && at(&l, "k3").1 > at(&l, "k2").1);
-        // The second wife's family starts below the first's, and she stands
-        // beside it, level with her child and their knot: not twice as far
-        // down, below her own family.
+        assert!(((k1 + k3) / 2.0 - (wife + root) / 2.0).abs() < 0.5);
+        assert!(at(&l, "k2").1 > k1 && k3 > at(&l, "k2").1);
+        // The second wife's family starts after the first's, and she stands
+        // along with it, her knot over her child: not stranded at the far
+        // end of a bracket stretched past the first family.
         let (wife2, k4) = (at(&l, "wife2").1, at(&l, "k4").1);
-        assert!(k4 > at(&l, "g3").1 && k4 > at(&l, "k3").1);
-        assert!((wife2 - k4).abs() < 0.5, "wife2 {wife2}, k4 {k4}");
+        assert!(k4 > at(&l, "g3").1 && k4 > k3);
+        assert!(wife2 > root);
         let knot = l
             .edges
             .iter()
             .find(|e| e.kind == "spouse" && e.to == "wife2")
             .and_then(|e| e.node)
             .unwrap();
-        assert!((knot[1] - k4).abs() < 0.5);
-        assert!(l.height < k4 + CARD_H / 2.0 + MARGIN + 0.5);
+        assert!((knot[0] - k4).abs() < 0.5, "knot {} k4 {k4}", knot[0]);
+        assert!(((root + wife2) / 2.0 - k4).abs() < 0.5);
+        assert!(l.width < k4.max(wife2) + CARD_W / 2.0 + MARGIN + 0.5);
     }
 
     #[test]
     fn no_two_cards_overlap_and_no_two_lines_cross() {
         let l = chart(&family(), "root", 3, 3);
         for b in &l.bands {
-            let mut ys: Vec<f64> = b.cards.iter().map(|c| c.y).collect();
-            ys.sort_by(f64::total_cmp);
-            for w in ys.windows(2) {
+            let mut xs: Vec<f64> = b.cards.iter().map(|c| c.x).collect();
+            xs.sort_by(f64::total_cmp);
+            for w in xs.windows(2) {
                 assert!(
-                    w[1] - w[0] >= CARD_H + GAP.min(PARTNER_GAP) - 0.01,
-                    "cards overlap in column {:?}",
+                    w[1] - w[0] >= CARD_W + GAP.min(PARTNER_GAP) - 0.01,
+                    "cards overlap in row {:?}",
                     b.relative
                 );
             }
@@ -1191,11 +1202,11 @@ mod tests {
         }
     }
 
-    /// The operator's review of 2026-10-28: the chart is read down the page.
-    /// A family of twelve children takes more of the page's height, never
-    /// more of its width.
+    /// The operator's review of 2026-12-17: the chart is read down the page,
+    /// a row per generation. A family of twelve children takes more of the
+    /// page's width, never more of its height.
     #[test]
-    fn the_chart_is_as_wide_as_its_generations_not_its_largest_family() {
+    fn the_chart_is_as_tall_as_its_generations_not_its_largest_family() {
         let small = chart(&family(), "root", 3, 3);
         let mut b = family();
         let mut kids = vec![
@@ -1210,8 +1221,12 @@ mod tests {
         }
         b["families"]["f0"]["children"] = json!(kids);
         let big = chart(&b, "root", 3, 3);
-        assert_eq!(big.width, small.width);
-        assert!(big.height > small.height);
+        assert_eq!(big.height, small.height);
+        assert!(big.width > small.width);
+        // A shallower chart is shorter: the depth is the page's limit.
+        let one = chart(&family(), "root", 1, 1);
+        assert_eq!(one.bands.len(), 3);
+        assert!(one.height < small.height);
     }
 
     #[test]

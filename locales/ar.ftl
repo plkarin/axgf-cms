@@ -536,6 +536,8 @@ tree-level-down = { $n ->
     }
 tree-card-centre = توسيط الشجرة هنا
 tree-card-same = الشخص نفسه، مرسوم مرة ثانية
+tree-card-centred = مركز الشجرة
+tree-hint-move = انقر على شخص لعرض سجله بجانب الشجرة؛ انقر عليه مرة أخرى أو انقر نقرًا مزدوجًا لتوسيط الشجرة عليه.
 # The tree page's legend: what a line to a child says (2026-10-28).
 tree-key-lines = الخطوط:
 tree-key-son = ابن

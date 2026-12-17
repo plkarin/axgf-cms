@@ -864,6 +864,8 @@ tree-level-down = { $n ->
     }
 tree-card-centre = Weka mti katikati hapa
 tree-card-same = Mtu yule yule, amechorwa mara ya pili
+tree-card-centred = Katikati ya mti
+tree-hint-move = Bofya mtu ili kuona rekodi yake kando ya mti; mbofye tena, au bofya mara mbili, ili kuweka mti katikati yake.
 # The tree page's legend: what a line to a child says (2026-10-28).
 tree-key-lines = Mistari:
 tree-key-son = Mwana

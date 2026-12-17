@@ -753,6 +753,8 @@ tree-level-down = { $n ->
     }
 tree-card-centre = ここを中心に表示
 tree-card-same = 同じ人物をもう一度描いたもの
+tree-card-centred = 系図の中心
+tree-hint-move = 人物をクリックすると、系図の横にその記録が表示されます。もう一度クリックするかダブルクリックすると、その人を中心に系図を表示します。
 # The tree page's legend: what a line to a child says (2026-10-28).
 tree-key-lines = 線：
 tree-key-son = 息子

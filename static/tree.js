@@ -169,22 +169,29 @@ function axgfTreeWidth() {
   }
 }
 
-/* Moving through the tree (the operator's review, 2026-10-23).
+/* Moving through the tree (the operator's reviews of 2026-10-23 and
+ * 2026-12-17).
  *
- * A card is the way onto that person: the tree is drawn again around them,
- * in the same drawing, and their record opens in the panel beside it. With
- * scripting on it is a move, not a reload: the new page is fetched, its
- * <main> replaces this one's, and the tree slides from where the clicked
- * card was to where that person now stands, so the eye follows them. The
- * record panel keeps its place at the side whatever the new tree's width.
- * The URL follows with pushState, so the back button walks back through the
- * people visited. A modified click (new tab, middle button) is left to the
- * browser, and with scripting off every card is the same move as a plain
- * link. Inside the panel, a relative's name moves the tree onto them too;
- * "Open full page" stays a real navigation. */
+ * On the chart a click on a card selects the person: their card takes the
+ * ring and their record opens in the panel beside the tree, the tree staying
+ * where it is, with no sheet opening over it. A click on the card already
+ * selected, a double click, or "Centre the tree here" in the panel moves the
+ * tree onto them. With scripting on that is a move, not a reload: the new
+ * page is fetched and its <main> replaces this one's, and the drawing moves
+ * as one family. Everyone in both trees glides from where they stood to
+ * where they now stand; the generations that come into view rise or fall
+ * into place from the side the reader is moving toward — new ancestors from
+ * above, new descendants from below — and those left behind fade away the
+ * other way. The URL follows with pushState, so the back button walks back
+ * through the people visited. A modified click (new tab, middle button) is
+ * left to the browser, and with scripting off every card is the same move as
+ * a plain link. Inside the panel, a relative's name moves the tree onto them
+ * too; "Open full page" stays a real navigation. The whole family's view
+ * (no panel) keeps its folded cards that open on a click. */
 (function () {
   var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   var busy = false;
+  var EASE = 'cubic-bezier(0.22, 0.61, 0.36, 1)';
 
   function plainClick(e) {
     return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
@@ -202,7 +209,10 @@ function axgfTreeWidth() {
     var canvas = document.getElementById('tree-canvas');
     if (!canvas) return null;
     var cards = canvas.querySelectorAll('.tcard');
-    for (var i = 0; i < cards.length; i++) if (cards[i].dataset.id === id) return cards[i];
+    for (var i = 0; i < cards.length; i++) {
+      if (cards[i].dataset.id === id && !cards[i].classList.contains('is-dup')) return cards[i];
+    }
+    for (var j = 0; j < cards.length; j++) if (cards[j].dataset.id === id) return cards[j];
     return null;
   }
   // The person the tree now stands on, in the middle of the tree's column
@@ -214,11 +224,105 @@ function axgfTreeWidth() {
     scroll.scrollLeft += (c.left + c.width / 2) - (s.left + s.width / 2);
   }
 
+  // Where every card stands on the screen, by person: the first drawing of
+  // each, not a repeat.
+  function places(canvas) {
+    var out = {};
+    if (!canvas) return out;
+    var cards = canvas.querySelectorAll('.tcard[data-id]');
+    for (var i = 0; i < cards.length; i++) {
+      var c = cards[i];
+      if (c.classList.contains('is-dup') || out[c.dataset.id]) continue;
+      out[c.dataset.id] = c.getBoundingClientRect();
+    }
+    return out;
+  }
+
+  /* The move itself. `old` is the drawing being left, already out of the
+   * page; `was` where its cards stood; `dir` -1 toward the ancestors, 1
+   * toward the descendants, 0 along a generation. */
+  function animate(old, oldRect, clip, was, dir) {
+    var canvas = document.getElementById('tree-canvas');
+    if (!canvas || reduce || !canvas.animate) return;
+    var shift = 34 * (dir || 0);
+    var now = canvas.querySelectorAll('.tcard[data-id]');
+    var staying = {};
+    var seen = {};
+    for (var i = 0; i < now.length; i++) {
+      var c = now[i];
+      var id = c.dataset.id;
+      var from = was[id];
+      if (from && !seen[id] && !c.classList.contains('is-dup')) {
+        seen[id] = true;
+        staying[id] = true;
+        var to = c.getBoundingClientRect();
+        var dx = Math.round(from.left - to.left), dy = Math.round(from.top - to.top);
+        if (dx || dy) {
+          c.animate([{ transform: 'translate(' + dx + 'px,' + dy + 'px)' }, { transform: 'none' }],
+                    { duration: 620, easing: EASE });
+        }
+      } else {
+        // A newcomer: from the side the reader is moving toward, a row at
+        // a time, the nearest first.
+        var lv = Math.abs(parseInt(c.dataset.level || '0', 10));
+        c.animate([{ opacity: 0, transform: 'translateY(' + (-shift || 12) + 'px) scale(0.97)' },
+                   { opacity: 1, transform: 'none' }],
+                  { duration: 460, delay: 220 + 70 * lv, easing: EASE, fill: 'backwards' });
+      }
+    }
+    var lines = canvas.querySelector('.tree-wires');
+    if (lines) lines.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 380, delay: 420, fill: 'backwards' });
+    var zones = canvas.querySelectorAll('.band-zone, .tree-rowheads');
+    for (var z = 0; z < zones.length; z++) {
+      zones[z].animate([{ opacity: 0 }, { opacity: 1 }], { duration: 360, delay: 160, fill: 'backwards' });
+    }
+
+    // The drawing left behind, where it stood: those who stay are already
+    // gliding in the new one, the others go the other way and fade.
+    // It stays inside the tree's column: never over the record beside it.
+    if (!old || !oldRect || !clip) return;
+    var ghost = document.createElement('div');
+    ghost.className = 'tree-ghost';
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.style.cssText = 'position:fixed;pointer-events:none;z-index:20;overflow:hidden;' +
+      'left:' + clip.left + 'px;top:' + clip.top + 'px;width:' + clip.width + 'px;height:' + clip.height + 'px';
+    old.removeAttribute('id');
+    old.style.position = 'absolute';
+    old.style.margin = '0';
+    old.style.transform = '';
+    old.style.left = (oldRect.left - clip.left) / (parseFloat(old.style.zoom) || 1) + 'px';
+    old.style.top = (oldRect.top - clip.top) / (parseFloat(old.style.zoom) || 1) + 'px';
+    ghost.appendChild(old);
+    document.body.appendChild(ghost);
+    var hide = old.querySelectorAll('.band-zone, .tree-rowheads, .band-label');
+    for (var h = 0; h < hide.length; h++) hide[h].style.display = 'none';
+    var oldCards = old.querySelectorAll('.tcard[data-id]');
+    for (var k = 0; k < oldCards.length; k++) {
+      var oc = oldCards[k];
+      if (staying[oc.dataset.id] && !oc.classList.contains('is-dup')) {
+        oc.style.visibility = 'hidden';
+      } else {
+        oc.animate([{ opacity: 1, transform: 'none' },
+                    { opacity: 0, transform: 'translateY(' + (shift || -12) + 'px) scale(0.97)' }],
+                   { duration: 380, easing: 'ease-in', fill: 'forwards' });
+      }
+    }
+    var oldLines = old.querySelector('.tree-wires');
+    if (oldLines) oldLines.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' });
+    setTimeout(function () { if (ghost.parentNode) ghost.parentNode.removeChild(ghost); }, 720);
+  }
+
   function go(id, push, from) {
     if (busy) return;
     busy = true;
     var url = urlFor(id);
-    var was = from ? from.getBoundingClientRect() : null;
+    var oldCanvas = document.getElementById('tree-canvas');
+    var oldRect = oldCanvas ? oldCanvas.getBoundingClientRect() : null;
+    var oldScroll = document.querySelector('.tree-scroll');
+    var clip = oldScroll ? oldScroll.getBoundingClientRect() : null;
+    var oldCard = from || cardOf(id);
+    var level = oldCard ? parseInt(oldCard.dataset.level || '0', 10) || 0 : 0;
+    var dir = level < 0 ? -1 : (level > 0 ? 1 : 0);
     var main = document.querySelector('main');
     if (main) main.setAttribute('aria-busy', 'true');
     fetch(url, { credentials: 'same-origin' })
@@ -227,6 +331,7 @@ function axgfTreeWidth() {
         var doc = new DOMParser().parseFromString(html, 'text/html');
         var next = doc.querySelector('main');
         if (!main || !next) throw new Error('no main');
+        var was = places(oldCanvas);
         document.title = doc.title;
         main.innerHTML = next.innerHTML;
         main.removeAttribute('aria-busy');
@@ -234,20 +339,6 @@ function axgfTreeWidth() {
         wire();
         var card = cardOf(id);
         centreOn(card);
-        var canvas = document.getElementById('tree-canvas');
-        if (was && card && canvas && !reduce) {
-          var now = card.getBoundingClientRect();
-          canvas.style.transition = 'none';
-          canvas.style.transform = 'translate(' + Math.round(was.left - now.left) + 'px,' + Math.round(was.top - now.top) + 'px)';
-          canvas.style.opacity = '0.4';
-          requestAnimationFrame(function () {
-            requestAnimationFrame(function () {
-              canvas.style.transition = 'transform 560ms cubic-bezier(0.22, 0.61, 0.36, 1), opacity 420ms ease-out';
-              canvas.style.transform = '';
-              canvas.style.opacity = '';
-            });
-          });
-        }
         // Keep the reader where the tree is: bring its top back into view
         // when the new page starts above them, and the person the tree now
         // stands on into the window when the chart is taller than it.
@@ -257,6 +348,8 @@ function axgfTreeWidth() {
           var rc = card.getBoundingClientRect();
           if (rc.bottom > window.innerHeight || rc.top < 0) card.scrollIntoView({ block: 'center' });
         }
+        pin();
+        animate(oldCanvas, oldRect, clip, was, dir);
         busy = false;
       })
       .catch(function () {
@@ -265,15 +358,9 @@ function axgfTreeWidth() {
       });
   }
 
-  /* A card, folded and open (the operator's review, 2026-10-27). A click on
-   * its face opens it and pins it open — its portrait in its laurels, its
-   * dates, two ways on — and shows the person's record in the panel, the
-   * tree staying where it is; a second click folds it. "Centre the tree
-   * here" moves the tree onto them, as a click on a card used to. Near the
-   * chart's edges the open card grows the other way; its portrait is
-   * fetched the first time it opens. */
-  // Folds every open card but the one `inside` is in (the card itself, or
-  // a click's target): a click elsewhere, or Escape, folds them all.
+  /* The whole family's folded cards (no panel beside them) open on a
+   * click: a sheet with the portrait in its laurels, the dates and two ways
+   * on. The chart's cards say all of it at once and never open. */
   function close(inside) {
     var open = document.querySelectorAll('#tree-canvas .tcard.is-open');
     for (var i = 0; i < open.length; i++) {
@@ -299,16 +386,22 @@ function axgfTreeWidth() {
     var after = rtl ? (c.left + c.width / 2) - s.left : s.right - (c.left + c.width / 2);
     card.classList.toggle('tc-start', before < room);
     card.classList.toggle('tc-end', before >= room && after < room);
-    // The chart is read down the page: near the foot of the window the
-    // open card grows upward instead.
     card.classList.toggle('tc-up', window.innerHeight - c.top < 250 && c.top > 250);
   }
+
+  // The selection: the card's ring, the address, and the record beside the
+  // tree. Selecting never moves the tree.
   function select(card) {
     var id = card && card.dataset.id;
     var panel = document.getElementById('tree-panel');
     if (!id || !panel) return;
     var cards = document.querySelectorAll('#tree-canvas .tcard');
-    for (var i = 0; i < cards.length; i++) cards[i].classList.toggle('is-selected', cards[i].dataset.id === id);
+    for (var i = 0; i < cards.length; i++) {
+      var on = cards[i].dataset.id === id;
+      cards[i].classList.toggle('is-selected', on);
+      var f = cards[i].querySelector('.tc-face');
+      if (f) { if (on) f.setAttribute('aria-current', 'true'); else f.removeAttribute('aria-current'); }
+    }
     try {
       var u = new URL(window.location.href);
       u.searchParams.set('sel', id);
@@ -320,37 +413,62 @@ function axgfTreeWidth() {
     fetch('/tree/panel/' + encodeURIComponent(id) + (root ? '?root=' + encodeURIComponent(root) : ''),
           { credentials: 'same-origin' })
       .then(function (r) { if (!r.ok) throw new Error('panel'); return r.text(); })
-      .then(function (html) { panel.innerHTML = html; })
+      .then(function (html) {
+        panel.innerHTML = html;
+        // Beside a chart taller than the window, the record is brought
+        // into view when it starts out of it.
+        var top = panel.getBoundingClientRect().top;
+        if (top < 0 || top > window.innerHeight - 80) panel.scrollIntoView({ block: 'nearest' });
+      })
       .catch(function () { /* the record stays the one shown */ });
   }
-  // A folded card is only its face, so the pointer or the keyboard reaches
-  // the face first: the card learns then which way to grow, and fetches its
-  // portrait. The card itself is never claimed — its links stay links.
   document.addEventListener('mouseover', function (e) {
     var face = e.target.closest && e.target.closest('#tree-canvas .tc-face');
-    if (face && !face.contains(e.relatedTarget)) { place(face.parentNode); prepare(face.parentNode); }
+    if (face && !face.contains(e.relatedTarget) && !face.parentNode.classList.contains('tc-rich')) {
+      place(face.parentNode); prepare(face.parentNode);
+    }
   });
   document.addEventListener('focusin', function (e) {
     var face = e.target.closest && e.target.closest('#tree-canvas .tc-face');
-    if (face) { place(face.parentNode); prepare(face.parentNode); }
+    if (face && !face.parentNode.classList.contains('tc-rich')) { place(face.parentNode); prepare(face.parentNode); }
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') close(null);
   });
 
-  // Cards, and a relative's name in the panel: the tree moves onto them.
+  document.addEventListener('dblclick', function (e) {
+    var dface = e.target.closest && e.target.closest('#tree-canvas .tc-face');
+    var card = dface && dface.parentNode;
+    if (card && card.classList.contains('tc-rich') && !card.classList.contains('is-root')) {
+      e.preventDefault();
+      go(card.dataset.id, true, card);
+    }
+  });
   document.addEventListener('click', function (e) {
-    var centre = e.target.closest && e.target.closest('#tree-canvas .tc-centre');
+    if (panned) { panned = false; e.preventDefault(); return; }
+    var face = e.target.closest && e.target.closest('#tree-canvas .tc-face');
+    if (face && plainClick(e) && face.parentNode.classList.contains('tc-rich')) {
+      var rich = face.parentNode;
+      e.preventDefault();
+      if (!document.getElementById('tree-panel')) { go(rich.dataset.id, true, rich); return; }
+      if (rich.classList.contains('is-selected')) {
+        if (!rich.classList.contains('is-root') && e.detail < 2) go(rich.dataset.id, true, rich);
+        return;
+      }
+      select(rich);
+      return;
+    }
+    var centre = e.target.closest && e.target.closest('#tree-canvas .tc-centre, #tree-panel .panel-centre');
     if (centre && plainClick(e)) {
-      var cc = centre.closest('.tcard[data-id]');
-      if (cc) {
+      var cid = centre.dataset.centre || (centre.closest('.tcard[data-id]') || {}).dataset;
+      cid = typeof cid === 'string' ? cid : (cid && cid.id);
+      if (cid) {
         e.preventDefault();
         close(null);
-        go(cc.dataset.id, true, cc);
+        go(cid, true, cardOf(cid));
         return;
       }
     }
-    var face = e.target.closest && e.target.closest('#tree-canvas .tc-face');
     if (face && plainClick(e)) {
       var card = face.parentNode;
       e.preventDefault();
@@ -376,10 +494,54 @@ function axgfTreeWidth() {
     }
   });
 
+  /* A row wider than its column is panned along by dragging the chart, as
+   * well as by its scrollbar. A drag that moved is not a click. */
+  var panned = false;
+  var drag = null;
+  document.addEventListener('pointerdown', function (e) {
+    var scroll = document.querySelector('.tree-scroll');
+    if (!scroll || !scroll.contains(e.target) || e.button !== 0 || e.pointerType === 'touch') return;
+    if (!scroll.querySelector('.tree-canvas[data-chart]') || scroll.scrollWidth <= scroll.clientWidth + 1) return;
+    drag = { el: scroll, x: e.clientX, left: scroll.scrollLeft, moved: false };
+  });
+  document.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    var dx = e.clientX - drag.x;
+    if (!drag.moved && Math.abs(dx) < 6) return;
+    drag.moved = true;
+    drag.el.classList.add('is-panning');
+    drag.el.scrollLeft = drag.left - dx;
+  });
+  document.addEventListener('pointerup', function () {
+    if (!drag) return;
+    if (drag.moved) { panned = true; setTimeout(function () { panned = false; }, 0); }
+    drag.el.classList.remove('is-panning');
+    drag = null;
+  });
+
+  /* The rows' names stay at the start of the column while the chart is
+   * panned along. */
+  function pin() {
+    var scroll = document.querySelector('.tree-scroll');
+    var heads = document.querySelector('#tree-canvas .tree-rowheads');
+    if (!scroll || !heads) return;
+    scroll.classList.toggle('is-pannable', scroll.scrollWidth > scroll.clientWidth + 1);
+    var z = parseFloat(document.getElementById('tree-canvas').style.zoom) || 1;
+    var rtl = document.documentElement.dir === 'rtl';
+    var x = rtl ? Math.min(0, scroll.scrollLeft) : Math.max(0, scroll.scrollLeft);
+    heads.style.transform = x ? 'translateX(' + (x / z) + 'px)' : '';
+    if (!scroll.dataset.pinned) {
+      scroll.dataset.pinned = '1';
+      scroll.addEventListener('scroll', pin, { passive: true });
+    }
+  }
+  window.axgfTreePin = pin;
+
   // The page arrives on the person it stands on, in the middle of the
   // tree's column when the tree is wider than it — on a phone, always:
   // before, it arrived on the tree's left edge, rows of empty boxes.
   centreOn(document.querySelector('#tree-canvas .tcard.is-selected') || document.querySelector('#tree-canvas .tcard.is-root'));
+  pin();
 
   // The back and forward buttons walk the people visited.
   window.addEventListener('popstate', function () {
@@ -399,6 +561,7 @@ function axgfTreeWidth() {
  * generations. On a phone it is that column already (app.css). Without
  * scripts nothing measures the drawing, and its column scrolls. */
 var FIT_MIN = 0.75;
+var CHART_MIN = 0.9;
 function axgfTreeFit() {
   var split = document.querySelector('.tree-split');
   var canvas = document.getElementById('tree-canvas');
@@ -419,6 +582,13 @@ function axgfTreeFit() {
     var w = canvas.offsetWidth;
     var scale = function () { return Math.min(1, Math.floor(scroll.clientWidth / w * 1000) / 1000); };
     var z = scale();
+    // The chart (2026-12-17) keeps its record beside it: a row a little
+    // too wide is scaled to fit, a wider one keeps its size and is panned
+    // along, so that a name is never smaller than it should be.
+    if (canvas.hasAttribute('data-chart')) {
+      if (z < 1 && z >= CHART_MIN) canvas.style.zoom = String(z);
+      return;
+    }
     if (z < FIT_MIN && !split.classList.contains('no-panel')) {
       split.setAttribute('data-fit', 'wide');
       z = scale();
@@ -455,7 +625,7 @@ function axgfTreeNames(canvas) {
   var longer = over(long);
   for (i = 0; i < longer.length; i++) longer[i].classList.add('is-longer');
 }
-window.addEventListener('resize', function () { axgfTreeFit(); });
+window.addEventListener('resize', function () { axgfTreeFit(); if (window.axgfTreePin) window.axgfTreePin(); });
 
 /* Everything above that reads the page runs on the page as it arrives, and
  * again on every page the tree moves to. */

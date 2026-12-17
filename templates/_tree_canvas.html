@@ -8,18 +8,20 @@
 
    The canvas is positioned absolutely inside a box the caller sizes, so the
    caller owns the scroll container and this owns everything inside it. #}
+  {%- set chart = layout.bands and layout.bands[0].relative is not none %}
   <div id="tree-canvas" class="tree-canvas" data-content
-       {%- if layout.bands and layout.bands[0].relative is not none %} data-chart{% endif %}
+       {%- if chart %} data-chart{% endif %}
        style="width:{{ layout.width }}px;height:{{ layout.height }}px">
 
-    {#- The classic chart's columns, named from the person in the middle
-        ("Parents", "Grandchildren") at their head, which stays in view while
-        the page scrolls down the chart (2026-10-28). -#}
-    {%- if layout.bands and layout.bands[0].relative is not none %}
-    <div class="tree-colheads" aria-hidden="true">
+    {#- The classic chart's rows, named from the person in the middle
+        ("Parents", "Grandchildren") at their start, in a gutter that
+        tree.js keeps in view while the chart is panned along
+        (2026-12-17). -#}
+    {%- if chart %}
+    <div class="tree-rowheads" aria-hidden="true">
       {%- for band in layout.bands %}
-      <div class="tree-colhead{% if band.relative == 0 %} is-centre{% endif %}"
-           style="inset-inline-start:{{ band.x - 20 }}px;width:{{ band.w + 40 }}px">
+      <div class="tree-rowhead{% if band.relative == 0 %} is-centre{% endif %}"
+           style="top:{{ band.y }}px;height:{{ band.height }}px">
         <strong>{{ band.label }}</strong>
         <span>{{ band.sublabel }}</span>
       </div>
@@ -71,8 +73,8 @@
          its rows from the person in the middle ("Parents"), at their start. #}
       {%- if band.relative is not none %}
       <div class="band-zone relative{% if band.relative == 0 %} is-centre{% endif %}"
-           style="inset-inline-start:{{ band.x - 10 }}px;width:{{ band.w + 20 }}px;top:{{ band.y }}px;height:{{ band.height }}px"
-           aria-hidden="true"></div>
+           style="top:{{ band.y }}px;height:{{ band.height }}px"
+           data-level="{{ band.relative }}" aria-hidden="true"></div>
       {%- else %}
       <div class="band-zone{% if band.unplaced %} unplaced{% endif %}{% if band.rows > 1 %} wrapped{% endif %}"
            style="top:{{ band.y }}px;height:{{ band.height }}px"
@@ -90,7 +92,7 @@
           on a phone it is the generation's block, its name over its cards
           two to a line, and the page no longer scrolls sideways
           (2026-10-27). -#}
-      <div class="tree-row{% if band.relative == 0 %} is-centre{% endif %}">
+      <div class="tree-row{% if band.relative == 0 %} is-centre{% endif %}"{% if chart %} data-level="{{ band.relative }}"{% endif %}>
         <p class="tree-row-name" aria-hidden="true"><strong>{{ band.label }}</strong> <span class="muted">{{ band.sublabel }}</span></p>
       {% for c in band.cards %}
       {% if c.restricted %}
@@ -104,6 +106,42 @@
            title="{{ t('tree-restricted-card') }}"
            role="img" aria-label="{{ t('tree-restricted-card') }}">
         <span class="tdates" dir="ltr"><span class="sep">·</span></span>
+      </div>
+      {% elif chart %}
+      {#- A card on the chart (the operator's review, 2026-12-17): wider,
+          and all of it at once — the portrait or the initials, the name,
+          the years and what the person is to the one in the middle. A
+          click selects the person and shows their record beside the tree,
+          with no sheet opening over the chart; a click on the selected
+          card, or a double click, moves the tree onto them (tree.js).
+          Without scripts the card is a link that centres the tree here. -#}
+      <div class="tcard tc-rich{% if c.is_root %} is-root{% endif %}{% if c.id == selected %} is-selected{% endif %}{% if c.dup %} is-dup{% endif %}"
+           data-id="{{ c.id }}" data-sex="{{ c.sex }}" data-search="{{ c.search }}"
+           data-name="{{ c.name }}" data-level="{{ band.relative }}"
+           style="inset-inline-start:{{ c.x }}px;top:{{ c.y }}px;width:{{ c.w }}px">
+        <a class="tc-face" href="/tree?root={{ c.id }}&amp;depth={{ depth }}&amp;sel={{ c.id }}"
+           title="{{ c.name }}"{% if c.id == selected %} aria-current="true"{% endif %}>
+          <span class="tc-avatar" aria-hidden="true">
+            {%- if c.portrait %}<img alt="" src="{{ c.portrait }}" loading="lazy" decoding="async"
+                {%- if c.focal %} style="object-position:{{ c.focal }}"{% endif %}>
+            {%- else %}<span class="tc-initials">{{ c.initials }}</span>{% endif -%}
+          </span>
+          <span class="tc-body">
+            <span class="tname"><bdi>{{ c.name }}</bdi></span>
+            {%- set died = c.death if (c.death and c.death != "—") else "" %}
+            <span class="tc-life" dir="auto">
+              {%- if c.birth and (died or c.presumed_deceased) %}{{ c.birth }} – {% if c.presumed_deceased %}<abbr class="presumed" title="{{ t('record-presumed-why', years=presume_after) }}">†</abbr>{% else %}{{ died }}{% endif %}
+              {%- elif c.birth %}<span class="tc-sym" aria-hidden="true">✦</span><span class="sr-only">{{ t("record-born") }}</span> {{ c.birth }}
+              {%- elif died %}<span class="tc-sym" aria-hidden="true">†</span><span class="sr-only">{{ t("record-died") }}</span> {{ died }}
+              {%- endif -%}
+            </span>
+            {%- if c.kin %}<span class="tc-kin">{{ c.kin }}</span>
+            {%- elif c.is_root %}<span class="tc-kin is-root">{{ t("tree-card-centred") }}</span>{% endif %}
+          </span>
+          {%- if c.dup %}<span class="tc-dup" title="{{ t('tree-card-same') }}" aria-label="{{ t('tree-card-same') }}">↺</span>{% endif %}
+          {%- if c.conf_band %}<i class="conf-dot" data-band="{{ c.conf_band }}" style="--conf-pct:{{ c.conf_pct }}"
+              title="{{ c.conf_label }}" aria-label="{{ c.conf_label }}"></i>{% endif %}
+        </a>
       </div>
       {% else %}
       {#- A card, folded and open (the operator's review, 2026-10-27, after

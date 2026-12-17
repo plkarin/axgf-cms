@@ -872,6 +872,8 @@ tree-level-down = { $n ->
     }
 tree-card-centre = Tia nzete awa na kati
 tree-card-same = Moto moko, abendami mbala ya mibale
+tree-card-centred = Na katikati ya nzete
+tree-hint-move = Fina moto mpo na komona lisolo na ye pembeni ya nzete; fina ye lisusu, to fina mbala mibale, mpo na kotia nzete na katikati na ye.
 # The tree page's legend: what a line to a child says (2026-10-28).
 tree-key-lines = Milɔngɔ:
 tree-key-son = Mwana mobali

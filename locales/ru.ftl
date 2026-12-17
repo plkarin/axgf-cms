@@ -1087,6 +1087,8 @@ tree-level-down = { $n ->
     }
 tree-card-centre = Отцентрировать древо здесь
 tree-card-same = Тот же человек, нарисованный второй раз
+tree-card-centred = Центр древа
+tree-hint-move = Нажмите на человека, чтобы увидеть его карточку рядом с древом; повторное нажатие или двойной щелчок центрирует древо на нём.
 # The tree page's legend: what a line to a child says (2026-10-28).
 tree-key-lines = Линии:
 tree-key-son = Сын

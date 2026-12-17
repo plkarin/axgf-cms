@@ -980,6 +980,8 @@ tree-level-down = { $n ->
     }
 tree-card-centre = מרכוז העץ כאן
 tree-card-same = אותו אדם, מצויר פעם שנייה
+tree-card-centred = מרכז העץ
+tree-hint-move = לחצו על אדם כדי לראות את הרשומה שלו לצד העץ; לחיצה נוספת או לחיצה כפולה ממרכזת עליו את העץ.
 # The tree page's legend: what a line to a child says (2026-10-28).
 tree-key-lines = קווים:
 tree-key-son = בן

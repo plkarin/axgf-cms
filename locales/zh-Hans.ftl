@@ -752,6 +752,8 @@ tree-level-down = { $n ->
     }
 tree-card-centre = 以此为中心
 tree-card-same = 同一个人，第二次绘出
+tree-card-centred = 树的中心
+tree-hint-move = 点击某人即可在树旁查看其档案；再次点击或双击，即以此人为中心显示树。
 # The tree page's legend: what a line to a child says (2026-10-28).
 tree-key-lines = 连线：
 tree-key-son = 儿子

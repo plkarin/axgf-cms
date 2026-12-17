@@ -927,6 +927,8 @@ tree-level-down = { $n ->
     }
 tree-card-centre = Centrer l’arbre ici
 tree-card-same = La même personne, dessinée une seconde fois
+tree-card-centred = Au centre de l’arbre
+tree-hint-move = Cliquez sur une personne pour voir sa fiche à côté de l’arbre ; cliquez de nouveau, ou double-cliquez, pour centrer l’arbre sur elle.
 # The tree page's legend: what a line to a child says (2026-10-28).
 tree-key-lines = Liens :
 tree-key-son = Fils

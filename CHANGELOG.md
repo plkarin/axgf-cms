@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **The tree page reads top to bottom, as a family chart does.** "Around
+  …" draws one row per generation, the ancestors above and the descendants
+  below, each family centred under its couple (docs/adr/0054; until now the
+  generations were columns, the oldest on the left). Each row is named at
+  its start ("Parents", "Grandchildren"), and the names stay in view while
+  a wide row is panned along, by its scrollbar or by dragging it.
+- **A click selects; it no longer opens a sheet over the chart.** The
+  person's card takes the ring and their record opens in the panel on the
+  right. A second click on the selected card, a double click, or "Centre
+  the tree here" in the panel moves the tree onto them.
+- **Wider cards, with a little more on them:** the portrait or the
+  initials, the name, the years and what the person is to the one in the
+  middle, all at once.
+- **Moving through the family is animated, a few generations at a time.**
+  Two generations each way by default (the selector still offers more).
+  When the tree moves onto someone, everyone in both trees glides to their
+  new place, the new generations rise or fall into view from the side the
+  reader moves toward, and those left behind fade the other way. Readers
+  who ask their system for reduced motion get the plain change.
+
 ## [1.19.4] — 2026-12-07
 
 ### Fixed

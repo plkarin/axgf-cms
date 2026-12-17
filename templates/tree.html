@@ -87,6 +87,10 @@
   </div>
 </form>
 
+{% if focus and layout.person_count %}
+<p class="tree-hint small muted">{{ t("tree-hint-move") }}</p>
+{% endif %}
+
 {#- Only a view that is wider than the column it was folded to scrolls
     sideways; one that fits says nothing (2026-10-28). With scripts nothing
     scrolls sideways at all — tree.js fits the view to its column — and the

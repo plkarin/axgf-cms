@@ -1,6 +1,6 @@
 # ADR 0054 — The tree read top to bottom
 
-**Status:** proposed (2026-12-17) · **Amends:** docs/adr/0019 (§1, §2, §4) ·
+**Status:** accepted, v1.19.5 (2026-12-20) · **Amends:** docs/adr/0019 (§1, §2, §4) ·
 **Applies to:** `src/chart.rs`, `src/routes/public.rs` (`DEFAULT_DEPTH`, the
 panel's `tree_root`), `templates/_tree_canvas.html`, `templates/tree.html`,
 `templates/_panel.html`, `static/tree.js`, `static/app.css`, `locales/*.ftl`

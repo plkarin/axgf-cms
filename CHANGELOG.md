@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.19.5] — 2026-12-20
 
 ### Changed
 
@@ -27,6 +27,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   new place, the new generations rise or fall into view from the side the
   reader moves toward, and those left behind fade the other way. Readers
   who ask their system for reduced motion get the plain change.
+
+### Security
+
+- lettre 0.11.26 (RUSTSEC-2026-0666, RUSTSEC-2026-0667, RUSTSEC-2026-0668,
+  RUSTSEC-2026-0669); serde 1.0.230 and pin-project-lite 0.2.19, the
+  versions before them having been yanked.
 
 ## [1.19.4] — 2026-12-07
 
@@ -5239,7 +5245,8 @@ These are deliberate omissions, not oversights.
   links at 0.4 is not a fact about a family, and reporting it as one would be
   worse than not answering.
 
-[Unreleased]: https://github.com/plkarin/axgf-cms/compare/v1.19.4...HEAD
+[Unreleased]: https://github.com/plkarin/axgf-cms/compare/v1.19.5...HEAD
+[1.19.5]: https://github.com/plkarin/axgf-cms/releases/tag/v1.19.5
 [1.19.4]: https://github.com/plkarin/axgf-cms/releases/tag/v1.19.4
 [1.19.3]: https://github.com/plkarin/axgf-cms/releases/tag/v1.19.3
 [1.19.2]: https://github.com/plkarin/axgf-cms/releases/tag/v1.19.2

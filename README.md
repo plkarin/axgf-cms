@@ -762,7 +762,13 @@ language follow them to every device.
 
 ## What is released
 
-The latest release is **v1.19.4**: Canva restores photographs again — the
+The latest release is **v1.19.5**: the tree page reads top to bottom, as
+a family chart does — a row per generation, the ancestors above; a click
+selects a person and shows their record beside the tree; the cards are
+wider, with the years and the kinship on them; and moving onto someone is
+animated, a few generations at a time.
+
+v1.19.4: Canva restores photographs again — the
 site edits with the tools Canva's server offers now, after it retired the
 ones it had.
 
@@ -928,7 +934,7 @@ sha256sum -c bootstrap.sh.sha256 && sudo bash bootstrap.sh --with-sample
 ```
 
 The installer is the one the release ships, checked against its checksum. It
-installs exactly that release. Today that is **v1.19.4**, and it reads AXGF 1.0
+installs exactly that release. Today that is **v1.19.5**, and it reads AXGF 1.0
 and 1.1 files.
 
 To install a particular release, fetch the same two files from
@@ -1287,7 +1293,7 @@ today, and it is honest to say so up front:
 
 | Your computer | Can you run it? |
 |---|---|
-| **Linux** | **Yes.** Download the current release, [`v1.19.4`](https://github.com/plkarin/axgf-cms/releases/tag/v1.19.4), for x86-64 or ARM64; it opens AXGF 1.0 and 1.1 files alike. |
+| **Linux** | **Yes.** Download the current release, [`v1.19.5`](https://github.com/plkarin/axgf-cms/releases/tag/v1.19.5), for x86-64 or ARM64; it opens AXGF 1.0 and 1.1 files alike. |
 | **Mac** (Apple Silicon or Intel) | **Not yet, without help.** There is no Mac download. The program *builds* for both kinds of Mac, but nobody has run it on one, so it is untested. Someone with Rust installed can build it with `cargo install --git https://github.com/plkarin/axgf-cms --locked`. |
 | **Windows** | **No.** It does not currently build for Windows: parts of it that check disk space and file permissions use Unix-only calls. Windows Subsystem for Linux (WSL) may run the Linux version, but that has not been tested either. |
 
